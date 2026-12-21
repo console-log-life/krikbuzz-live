@@ -1,0 +1,44 @@
+# Render blueprint: one web service running the API and the WebSocket hub in the
+# same process, plus a managed Redis instance for running more than one copy.
+services:
+  - type: web
+    name: krikbuzz-live-server
+    runtime: node
+    plan: starter
+    region: singapore
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 4000
+      - key: MONGODB_URI
+        sync: false # MongoDB Atlas connection string
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false # the Vercel URL of the web client
+      - key: BALL_INTERVAL_MS
+        value: 2500
+      - key: OVERS_PER_INNINGS
+        value: 20
+      - key: GROQ_API_KEY
+        sync: false # optional: every AI feature falls back without it
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: krikbuzz-redis
+          property: connectionString
+
+  - type: redis
+    name: krikbuzz-redis
+    plan: free
+    region: singapore
+    maxmemoryPolicy: noeviction
+    ipAllowList: []
