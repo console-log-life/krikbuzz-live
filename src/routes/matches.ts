@@ -14,6 +14,7 @@ import {
 import { listChatMessages, postChatMessage, MAX_CHAT_LENGTH } from '../services/chatService.js';
 import { askMatch } from '../features/ask.js';
 import { turningPoints, winProbabilitySeries } from '../services/winProbabilityService.js';
+import { recapSince } from '../services/catchupService.js';
 import { askLimiter } from '../services/rateLimiter.js';
 import { simulator } from '../sim/simulator.js';
 import { BUCKETS } from '../core/predictions.js';
@@ -174,6 +175,21 @@ matchesRouter.get(
     const since = Math.max(0, Number(req.query['since'] ?? 0) || 0);
     const series = await winProbabilitySeries(id, { since });
     res.json({ series });
+  }),
+);
+
+matchesRouter.get(
+  '/matches/:id/catchup',
+  asyncHandler(async (req, res) => {
+    const { id } = idParam.parse(req.params);
+    const sinceRaw = req.query['since'];
+    const since = Number(sinceRaw ?? 0);
+    if (!Number.isFinite(since) || since < 0) throw badRequest('`since` must be a number.');
+
+    const recap = await recapSince(id, Math.floor(since));
+    res.json({
+      recap: recap ? { text: recap.text, source: recap.source, facts: recap.facts } : null,
+    });
   }),
 );
 

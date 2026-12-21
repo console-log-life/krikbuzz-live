@@ -72,6 +72,20 @@ export interface InningsSummaryMessage {
   score: { runs: number; wickets: number; overs: string; runRate: number };
 }
 
+/**
+ * Sent to one socket only, after a reconnect that replayed enough balls to be
+ * worth summarising. It describes the gap, so it carries no feed position.
+ */
+export interface CatchupMessage {
+  type: 'catchup';
+  matchId: string;
+  fromSeq: number;
+  toSeq: number;
+  text: string;
+  source: 'llm' | 'template';
+  facts: Record<string, unknown>;
+}
+
 export interface HelloMessage {
   type: 'hello';
   matchId: string;
@@ -99,6 +113,7 @@ export type ServerMessage =
   | BallMessage
   | CommentaryMessage
   | WinProbabilityMessage
+  | CatchupMessage
   | ChatMessageEvent
   | LeaderboardMessage
   | OverEndMessage

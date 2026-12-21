@@ -3,8 +3,11 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { env } from '../config/env.js';
 import { logger } from '../util/logger.js';
 import { REPLAY_BATCH, ballsSince } from '../services/ballService.js';
+import { RECAP_BALL_LIMIT, recapForBalls } from '../services/catchupService.js';
+import { MIN_RECAP_BALLS } from '../features/catchup.js';
 import { hub, type HubClient } from './hub.js';
 import type { BallMessage } from './messages.js';
+import type { BallPayload } from '../models/ball.js';
 
 const HEARTBEAT_MS = 15_000;
 /** Safety valve: a client asking for everything from scratch is still bounded. */
@@ -30,9 +33,19 @@ function ballMessage(matchId: string, ball: BallMessage['ball']): BallMessage {
  * done the buffer is flushed and the socket goes live, both in one synchronous
  * step.
  */
-async function catchUp(client: HubClient): Promise<number> {
+async function catchUp(client: HubClient): Promise<{ replayed: number; missed: BallPayload[] }> {
   let replayed = 0;
   let cursor = client.lastSentSeq;
+  // Kept so the catch-up recap can be built from the same balls, without a
+  // second read. Bounded, so a client asking from zero cannot blow up memory.
+  const missed: BallPayload[] = [];
+
+  const remember = (batch: readonly BallPayload[]): void => {
+    for (const ball of batch) {
+      if (missed.length >= RECAP_BALL_LIMIT) break;
+      missed.push(ball);
+    }
+  };
 
   while (replayed < MAX_REPLAY_BALLS) {
     const batch = await ballsSince(client.matchId, cursor, REPLAY_BATCH);
@@ -47,6 +60,7 @@ async function catchUp(client: HubClient): Promise<number> {
         client,
         batch.map((ball) => ballMessage(client.matchId, ball)),
       );
+      remember(batch);
       continue;
     }
 
@@ -55,11 +69,38 @@ async function catchUp(client: HubClient): Promise<number> {
       client,
       batch.map((ball) => ballMessage(client.matchId, ball)),
     );
-    return replayed + sent;
+    remember(batch);
+    return { replayed: replayed + sent, missed };
   }
 
   const { sent } = hub.goLive(client, []);
-  return replayed + sent;
+  return { replayed: replayed + sent, missed };
+}
+
+/**
+ * "Kya chhoota?" — a short recap for a fan who missed a stretch of the match.
+ *
+ * Built only after the replay and the buffered live balls have been written and
+ * the socket is live, so it can never sit between a ball and the fan. It goes to
+ * that one socket.
+ */
+function sendCatchupRecap(client: HubClient, missed: readonly BallPayload[]): void {
+  if (missed.length < MIN_RECAP_BALLS) return;
+
+  void recapForBalls(client.matchId, missed)
+    .then((recap) => {
+      if (!recap) return;
+      hub.send(client, {
+        type: 'catchup',
+        matchId: client.matchId,
+        fromSeq: recap.facts.fromSeq,
+        toSeq: recap.facts.toSeq,
+        text: recap.text,
+        source: recap.source,
+        facts: recap.facts as unknown as Record<string, unknown>,
+      });
+    })
+    .catch((err: Error) => logger.warn('catch-up recap failed', { error: err.message }));
 }
 
 export function attachWebSocketServer(server: HttpServer): WebSocketServer {
@@ -91,7 +132,7 @@ export function attachWebSocketServer(server: HttpServer): WebSocketServer {
     });
 
     void catchUp(client)
-      .then((replayed) => {
+      .then(({ replayed, missed }) => {
         hub.send(client, {
           type: 'synced',
           matchId,
@@ -99,6 +140,7 @@ export function attachWebSocketServer(server: HttpServer): WebSocketServer {
           replayed,
         });
         logger.debug('client synced', { clientId: client.id, matchId, since, replayed });
+        sendCatchupRecap(client, missed);
       })
       .catch((err: Error) => {
         logger.error('catch-up failed', { clientId: client.id, error: err.message });
