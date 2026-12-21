@@ -11,6 +11,7 @@ import { enqueueCommentary } from '../features/commentary.js';
 import { readingForBall, storeReading } from '../services/winProbabilityService.js';
 import { summariseInnings } from '../features/inningsSummary.js';
 import { scoreOver } from '../services/predictionService.js';
+import { publishLeagueLeaderboards } from '../services/leagueBroadcast.js';
 import { AWAY_TEAM, HOME_TEAM, type TeamSeed } from './teams.js';
 import {
   newInnings,
@@ -277,6 +278,10 @@ export class Simulator {
         matchId: this.matchId,
         entries: outcome.leaderboard,
       });
+      // Private leagues, after the main board and off the ball path.
+      void publishLeagueLeaderboards(this.matchId).catch((err: Error) =>
+        logger.warn('league leaderboards not pushed', { error: err.message }),
+      );
     } catch (err) {
       this.scoredOvers.delete(key);
       logger.error('over scoring failed', { innings, over, error: (err as Error).message });

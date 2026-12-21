@@ -4,6 +4,7 @@ import { env } from './config/env.js';
 import { healthRouter } from './routes/health.js';
 import { authRouter } from './routes/auth.js';
 import { matchesRouter } from './routes/matches.js';
+import { leaguesRouter } from './routes/leagues.js';
 import { errorHandler, notFoundHandler } from './middleware/error.js';
 
 export function createApp(): Express {
@@ -16,6 +17,7 @@ export function createApp(): Express {
   app.use('/api', healthRouter);
   app.use('/api', authRouter);
   app.use('/api', matchesRouter);
+  app.use('/api', leaguesRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

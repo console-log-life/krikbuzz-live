@@ -11,6 +11,8 @@ interface Envelope {
   matchId: string;
   origin: string;
   payload: ServerMessage;
+  /** When set, only the sockets of these fans receive the payload. */
+  recipients?: string[];
 }
 
 /**
@@ -46,7 +48,7 @@ class EventBus {
       this.subscriber.on('message', (_channel: string, raw: string) => {
         try {
           const envelope = JSON.parse(raw) as Envelope;
-          this.deliverLocally(envelope.matchId, envelope.payload);
+          this.deliverLocally(envelope.matchId, envelope.payload, envelope.recipients);
         } catch (err) {
           logger.warn('bus: bad message', { error: (err as Error).message });
         }
@@ -75,20 +77,36 @@ class EventBus {
     this.publish(matchId, message);
   }
 
-  private publish(matchId: string, payload: ServerMessage): void {
+  /**
+   * Publishes a message meant for particular fans only.
+   *
+   * The addressing travels in the envelope rather than in the payload, so a
+   * client is never told who else is in its league, and an instance that holds
+   * none of those fans simply drops it.
+   */
+  publishToUsers(matchId: string, userIds: readonly string[], message: ServerMessage): void {
+    if (userIds.length === 0) return;
+    this.publish(matchId, message, [...userIds]);
+  }
+
+  private publish(matchId: string, payload: ServerMessage, recipients?: string[]): void {
     if (this.ready && this.publisher) {
-      const envelope: Envelope = { matchId, origin: env.instanceId, payload };
+      const envelope: Envelope = { matchId, origin: env.instanceId, payload, ...(recipients ? { recipients } : {}) };
       // Fire and forget: the broadcast path must never wait on the network.
       this.publisher.publish(CHANNEL, JSON.stringify(envelope)).catch((err: Error) => {
         logger.warn('bus: publish failed, delivering locally', { error: err.message });
-        this.deliverLocally(matchId, payload);
+        this.deliverLocally(matchId, payload, recipients);
       });
       return;
     }
-    this.deliverLocally(matchId, payload);
+    this.deliverLocally(matchId, payload, recipients);
   }
 
-  private deliverLocally(matchId: string, payload: ServerMessage): void {
+  private deliverLocally(matchId: string, payload: ServerMessage, recipients?: string[]): void {
+    if (recipients) {
+      hub.sendToUsers(matchId, recipients, payload);
+      return;
+    }
     if (payload.type === 'ball') {
       hub.broadcastBall(payload);
       // Every instance sees every ball, so every instance knows which balls are

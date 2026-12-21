@@ -22,6 +22,8 @@ export interface HubClient {
   buffer: BallMessage[];
   isAlive: boolean;
   connectedAt: number;
+  /** The signed-in fan on this socket, when it sent a token. */
+  userId: string | null;
   /** The language this fan reads commentary in. */
   lang: Lang;
   /** 'lite' sends the compact payload; 'full' is the normal format. */
@@ -37,6 +39,7 @@ export interface HubClient {
 export interface RegisterOptions {
   lang?: Lang;
   mode?: ClientMode;
+  userId?: string | null;
 }
 
 let clientCounter = 0;
@@ -74,6 +77,7 @@ export class Hub {
       buffer: [],
       isAlive: true,
       connectedAt: Date.now(),
+      userId: options.userId ?? null,
       lang: options.lang ?? 'en',
       mode: options.mode ?? 'full',
       bytesSent: 0,
@@ -112,6 +116,35 @@ export class Hub {
 
   matches(): string[] {
     return [...this.rooms.keys()];
+  }
+
+  /** The signed-in fans watching this match on this instance. */
+  connectedUserIds(matchId: string): string[] {
+    const ids = new Set<string>();
+    for (const client of this.rooms.get(matchId) ?? []) {
+      if (client.userId) ids.add(client.userId);
+    }
+    return [...ids];
+  }
+
+  /**
+   * Sends one message only to the sockets of the given fans.
+   *
+   * Used for private leagues: the standings of a league go to its members and
+   * to nobody else, and a fan who is not connected simply does not receive it.
+   */
+  sendToUsers(matchId: string, userIds: readonly string[], message: ServerMessage): number {
+    const room = this.rooms.get(matchId);
+    if (!room || userIds.length === 0) return 0;
+    const wanted = new Set(userIds);
+
+    let delivered = 0;
+    for (const client of room) {
+      if (!client.userId || !wanted.has(client.userId)) continue;
+      if (client.mode === 'lite' && !this.allowThrottled(client, message.type)) continue;
+      if (this.send(client, message)) delivered += 1;
+    }
+    return delivered;
   }
 
   /** The languages connected fans of this match are actually reading. */

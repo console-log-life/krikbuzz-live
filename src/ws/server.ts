@@ -8,6 +8,7 @@ import { MIN_RECAP_BALLS } from '../features/catchup.js';
 import { hub, type ClientMode, type HubClient } from './hub.js';
 import { getRoster, getTeams, loadRoster } from './roster.js';
 import { isLang, type Lang } from '../features/commentaryTemplates.js';
+import { verifyToken } from '../middleware/auth.js';
 import type { BallMessage } from './messages.js';
 import type { BallPayload } from '../models/ball.js';
 
@@ -20,6 +21,25 @@ interface SocketQuery {
   since: number;
   lang: Lang;
   mode: ClientMode;
+  userId: string | null;
+}
+
+/**
+ * The fan on this socket, if it presented a token.
+ *
+ * Only used to address messages meant for particular fans, such as a private
+ * league's standings; the feed itself is public and a socket without a token is
+ * never refused. The signature is checked here without a database read, so a
+ * connection stays cheap; endpoints that act on a fan's behalf still go through
+ * `requireAuth`, which re-reads the account.
+ */
+function identify(token: string | null): string | null {
+  if (!token) return null;
+  try {
+    return verifyToken(token).sub;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -34,7 +54,8 @@ function parseQuery(url: string | undefined): SocketQuery {
   const langRaw = parsed.searchParams.get('lang');
   const lang: Lang = isLang(langRaw) ? langRaw : 'en';
   const mode: ClientMode = parsed.searchParams.get('mode') === 'lite' ? 'lite' : 'full';
-  return { matchId, since, lang, mode };
+  const userId = identify(parsed.searchParams.get('token'));
+  return { matchId, since, lang, mode, userId };
 }
 
 function ballMessage(matchId: string, ball: BallMessage['ball']): BallMessage {
@@ -123,8 +144,8 @@ export function attachWebSocketServer(server: HttpServer): WebSocketServer {
   const wss = new WebSocketServer({ server, path: '/ws' });
 
   wss.on('connection', (socket: WebSocket, request) => {
-    const { matchId, since, lang, mode } = parseQuery(request.url);
-    const client = hub.register(socket, matchId, since, { lang, mode });
+    const { matchId, since, lang, mode, userId } = parseQuery(request.url);
+    const client = hub.register(socket, matchId, since, { lang, mode, userId });
 
     // A Data Saver client is sent the squad list once, so later messages can
     // refer to a player by position instead of by name.
@@ -151,8 +172,11 @@ export function attachWebSocketServer(server: HttpServer): WebSocketServer {
 
     socket.on('message', (raw) => {
       try {
-        const data = JSON.parse(String(raw)) as { type?: string };
+        const data = JSON.parse(String(raw)) as { type?: string; token?: string };
         if (data.type === 'ping') hub.send(client, { type: 'pong' });
+        // A client that would rather not put its token in the URL can send it
+        // here instead; the effect is the same.
+        if (data.type === 'auth') client.userId = identify(data.token ?? null);
       } catch {
         /* clients are not required to send anything */
       }

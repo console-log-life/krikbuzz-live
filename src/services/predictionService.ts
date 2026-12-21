@@ -155,8 +155,21 @@ export async function scoreOver(
   return { runsInOver: runs, actualBucket, scored, leaderboard: await getLeaderboard(matchId) };
 }
 
-/** Total points per fan, highest first, ties to whoever predicted earliest. */
-export async function getLeaderboard(matchId: string, limit = 50): Promise<LeaderboardRow[]> {
+export interface LeaderboardEntryInput {
+  userId: string;
+  userName: string;
+  points: number;
+  predictions: number;
+  firstPredictionAt: number;
+}
+
+/**
+ * One row per fan who has predicted in this match, before ordering.
+ *
+ * The main leaderboard and every private league's leaderboard are built from
+ * these same rows, so a fan's points can never differ between the two.
+ */
+export async function leaderboardRows(matchId: string): Promise<LeaderboardEntryInput[]> {
   const rows = await Prediction.aggregate<{
     _id: Types.ObjectId;
     userName: string;
@@ -176,15 +189,18 @@ export async function getLeaderboard(matchId: string, limit = 50): Promise<Leade
     },
   ]);
 
-  return buildLeaderboard(
-    rows.map((row) => ({
-      userId: String(row._id),
-      userName: row.userName,
-      points: row.points,
-      predictions: row.predictions,
-      firstPredictionAt: new Date(row.firstPredictionAt ?? 0).getTime(),
-    })),
-  ).slice(0, limit);
+  return rows.map((row) => ({
+    userId: String(row._id),
+    userName: row.userName,
+    points: row.points,
+    predictions: row.predictions,
+    firstPredictionAt: new Date(row.firstPredictionAt ?? 0).getTime(),
+  }));
+}
+
+/** Total points per fan, highest first, ties to whoever predicted earliest. */
+export async function getLeaderboard(matchId: string, limit = 50): Promise<LeaderboardRow[]> {
+  return buildLeaderboard(await leaderboardRows(matchId)).slice(0, limit);
 }
 
 export async function listPredictions(matchId: string, userId: string): Promise<PredictionView[]> {
