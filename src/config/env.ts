@@ -26,6 +26,9 @@ export const env = {
   oversPerInnings: num(process.env.OVERS_PER_INNINGS, 20),
   simulatorEnabled: (process.env.SIMULATOR_ENABLED ?? 'true') !== 'false',
   corsOrigin: process.env.CORS_ORIGIN ?? '*',
+  vapidPublicKey: process.env.VAPID_PUBLIC_KEY ?? '',
+  vapidPrivateKey: process.env.VAPID_PRIVATE_KEY ?? '',
+  vapidSubject: process.env.VAPID_SUBJECT ?? 'mailto:alerts@krikbuzz.local',
   instanceId: process.env.INSTANCE_ID ?? `inst-${Math.random().toString(36).slice(2, 8)}`,
 } as const;
 

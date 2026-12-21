@@ -9,6 +9,7 @@ import { attachWebSocketServer } from './ws/server.js';
 import { hub } from './ws/hub.js';
 import { eventBus } from './bus/eventBus.js';
 import { pulseService } from './services/pulseService.js';
+import { pushService } from './services/pushService.js';
 import { simulatorLock } from './bus/lock.js';
 import { simulator } from './sim/simulator.js';
 
@@ -18,6 +19,7 @@ async function main(): Promise<void> {
   await seedAdmin();
   await eventBus.init();
   await pulseService.init();
+  await pushService.init();
 
   const app = createApp();
   const server = http.createServer(app);

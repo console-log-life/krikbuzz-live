@@ -91,14 +91,42 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
+/*
+ * A wicket alert from the server, over the Web Push protocol.
+ *
+ * The payload is JSON built on the server from the ball itself, so the text a
+ * fan sees is the same score the feed shows. Anything unreadable still raises a
+ * plain alert rather than nothing at all.
+ */
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch (error) {
+    data = {};
+  }
+  const title = data.title || 'Krikbuzz Live';
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body: data.body || 'A wicket has fallen.',
+      icon: '/icon.svg',
+      badge: '/icon.svg',
+      tag: data.seq ? `wicket-${data.seq}` : 'krikbuzz',
+      renotify: Boolean(data.seq),
+      data: { url: data.url || '/match/demo' },
+    }),
+  );
+});
+
 /* A notification click brings the match centre forward instead of opening a new tab. */
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || '/match/demo';
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       const existing = clientList.find((client) => client.url.includes('/match/'));
       if (existing) return existing.focus();
-      return self.clients.openWindow('/match/demo');
+      return self.clients.openWindow(target);
     }),
   );
 });

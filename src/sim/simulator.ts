@@ -12,6 +12,7 @@ import { readingForBall, storeReading } from '../services/winProbabilityService.
 import { summariseInnings } from '../features/inningsSummary.js';
 import { scoreOver } from '../services/predictionService.js';
 import { publishLeagueLeaderboards } from '../services/leagueBroadcast.js';
+import { pushService } from '../services/pushService.js';
 import { AWAY_TEAM, HOME_TEAM, type TeamSeed } from './teams.js';
 import {
   newInnings,
@@ -216,6 +217,13 @@ export class Simulator {
     eventBus.publishBall({ type: 'ball', seq, matchId: this.matchId, ball: payload });
     enqueueCommentary(payload);
     this.publishWinProbability(payload, result.runtime.state.legalBalls);
+
+    // Wicket alerts to subscribed fans. After the broadcast, never awaited.
+    if (payload.wicket) {
+      void pushService
+        .notifyWicket(this.matchId, payload)
+        .catch((err: Error) => logger.warn('wicket push failed', { error: err.message }));
+    }
 
     if (result.overComplete) {
       void this.finishOver(ball.innings, ball.over);

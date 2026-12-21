@@ -6,3 +6,5 @@ export { ChatMessage, type ChatMessageDoc } from './chatMessage.js';
 export { Commentary, type CommentaryDoc } from './commentary.js';
 export { Counter, nextSeq, peekSeq } from './counter.js';
 export { ReactionTally, type ReactionDoc } from './reaction.js';
+export { League, type LeagueDoc } from './league.js';
+export { PushSubscription, type PushSubscriptionDoc } from './pushSubscription.js';

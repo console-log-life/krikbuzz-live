@@ -69,7 +69,7 @@ export default function MatchCentrePage({ params }: { params: Promise<{ id: stri
         <ConnectionStatus status={feed.status} lastSeq={feed.lastSeq} />
       </div>
 
-      <InstallAndAlerts lastBall={feed.balls[feed.balls.length - 1]} />
+      <InstallAndAlerts lastBall={feed.balls[feed.balls.length - 1]} matchId={id} />
 
       <FeedSettings
         lang={lang}

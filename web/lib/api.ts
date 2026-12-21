@@ -145,6 +145,27 @@ export const api = {
       body: { question },
     }),
 
+  pushKey: () =>
+    request<{ enabled: boolean; reason: string | null; publicKey: string | null }>('/api/push/key'),
+
+  pushSubscribe: (
+    token: string,
+    matchId: string,
+    subscription: { endpoint: string; keys: { p256dh: string; auth: string } },
+  ) =>
+    request<{ subscribed: boolean; matchId: string }>('/api/push/subscribe', {
+      method: 'POST',
+      token,
+      body: { matchId, subscription },
+    }),
+
+  pushUnsubscribe: (token: string, endpoint: string) =>
+    request<{ removed: number }>('/api/push/subscribe', {
+      method: 'DELETE',
+      token,
+      body: { endpoint },
+    }),
+
   leagues: (token: string) => request<{ leagues: League[] }>('/api/leagues', { token }),
 
   createLeague: (token: string, name: string) =>

@@ -30,6 +30,12 @@ services:
         value: 20
       - key: GROQ_API_KEY
         sync: false # optional: every AI feature falls back without it
+      - key: VAPID_PUBLIC_KEY
+        sync: false # optional: npx web-push generate-vapid-keys
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        value: mailto:alerts@krikbuzz.local
       - key: REDIS_URL
         fromService:
           type: redis
