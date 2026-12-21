@@ -6,6 +6,9 @@
  * out of order or never arrived at all.
  *
  *   npm run loadtest -- --url ws://localhost:4000/ws --clients 50
+ *
+ * `--mode lite` runs the same test over the Data Saver encoding, which keeps
+ * `type: "ball"` and `seq` and so is measured exactly the same way.
  */
 import WebSocket from 'ws';
 
@@ -15,6 +18,7 @@ interface Options {
   durationMs: number;
   matchId: string;
   since: number;
+  mode: 'full' | 'lite';
   quiet: boolean;
 }
 
@@ -25,6 +29,7 @@ function parseArgs(argv: string[]): Options {
     durationMs: 60_000,
     matchId: 'demo',
     since: 0,
+    mode: 'full',
     quiet: false,
   };
 
@@ -54,6 +59,13 @@ function parseArgs(argv: string[]): Options {
         if (value) options.since = Math.max(0, Number(value));
         i += 1;
         break;
+      case '--mode':
+        if (value === 'lite' || value === 'full') options.mode = value;
+        i += 1;
+        break;
+      case '--lite':
+        options.mode = 'lite';
+        break;
       case '--quiet':
         options.quiet = true;
         break;
@@ -68,6 +80,7 @@ function buildUrl(options: Options): string {
   const url = new URL(options.url);
   if (!url.searchParams.has('matchId')) url.searchParams.set('matchId', options.matchId);
   if (!url.searchParams.has('since')) url.searchParams.set('since', String(options.since));
+  if (options.mode === 'lite') url.searchParams.set('mode', 'lite');
   return url.toString();
 }
 
@@ -83,6 +96,7 @@ interface ClientStats {
   latencies: number[];
   outOfOrder: number;
   replayed: number;
+  bytes: number;
   connected: boolean;
   errors: string[];
 }
@@ -93,6 +107,15 @@ interface BallMessage {
   /** Set on balls replayed from the database when a client connects. */
   replay?: boolean;
   ball?: { timestamp?: string };
+  /** Data Saver: the replay marker and the timestamp, in their short form. */
+  rp?: 1;
+  t?: number;
+}
+
+/** When the ball was bowled, whichever encoding carried it. */
+function sentAtOf(message: BallMessage): number {
+  if (typeof message.t === 'number') return message.t;
+  return message.ball?.timestamp ? Date.parse(message.ball.timestamp) : NaN;
 }
 
 async function main(): Promise<void> {
@@ -100,7 +123,8 @@ async function main(): Promise<void> {
   const target = buildUrl(options);
 
   console.log(
-    `Load test: ${options.clients} clients against ${target} for ${options.durationMs / 1000}s`,
+    `Load test: ${options.clients} clients against ${target} for ${options.durationMs / 1000}s` +
+      (options.mode === 'lite' ? ' (Data Saver)' : ''),
   );
 
   const stats: ClientStats[] = [];
@@ -113,6 +137,7 @@ async function main(): Promise<void> {
       latencies: [],
       outOfOrder: 0,
       replayed: 0,
+      bytes: 0,
       connected: false,
       errors: [],
     };
@@ -127,9 +152,11 @@ async function main(): Promise<void> {
 
     socket.on('message', (raw) => {
       const receivedAt = Date.now();
+      const text = String(raw);
+      clientStats.bytes += Buffer.byteLength(text);
       let message: BallMessage;
       try {
-        message = JSON.parse(String(raw)) as BallMessage;
+        message = JSON.parse(text) as BallMessage;
       } catch {
         clientStats.errors.push('unparseable message');
         return;
@@ -142,12 +169,12 @@ async function main(): Promise<void> {
 
       // Balls replayed from the database were bowled before this client existed,
       // so their age is not a measure of live delivery latency.
-      if (message.replay) {
+      if (message.replay || message.rp) {
         clientStats.replayed += 1;
         return;
       }
 
-      const sentAt = message.ball?.timestamp ? Date.parse(message.ball.timestamp) : NaN;
+      const sentAt = sentAtOf(message);
       if (Number.isFinite(sentAt)) clientStats.latencies.push(receivedAt - sentAt);
     });
 
@@ -206,11 +233,16 @@ function report(stats: ClientStats[], options: Options): void {
   console.log('='.repeat(56));
   console.log('  Krikbuzz Live load test');
   console.log('='.repeat(56));
+  console.log(`  mode                   ${options.mode}`);
   console.log(`  clients requested      ${options.clients}`);
   console.log(`  clients connected      ${connected}`);
   console.log(`  distinct balls         ${expectedSorted.length}`);
   console.log(`  live deliveries        ${allLatencies.length}`);
   console.log(`  replayed on connect    ${stats.reduce((sum, c) => sum + c.replayed, 0)}`);
+  const bytes = stats.reduce((sum, c) => sum + c.bytes, 0);
+  console.log(
+    `  bytes received         ${bytes} (${Math.round(bytes / Math.max(1, connected))} a client)`,
+  );
   console.log('-'.repeat(56));
   console.log(`  latency p50            ${percentile(allLatencies, 0.5)} ms`);
   console.log(`  latency p95            ${percentile(allLatencies, 0.95)} ms`);
