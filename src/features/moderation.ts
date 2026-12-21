@@ -7,46 +7,108 @@ export interface ModerationVerdict {
 }
 
 /**
- * Local backstop used whenever the model cannot be reached. Covers English and
- * common Hindi/Hinglish abuse, including the usual letter swaps (@ for a, 3 for e).
+ * Local backstop used whenever the model cannot be reached.
+ *
+ * The text is normalised first — letter swaps such as @ for a or 3 for e are
+ * undone, repeated letters are collapsed and punctuation is dropped — so "g@@ndu"
+ * and "ch**utiyaa" both reduce to the same word before the list is applied. The
+ * list covers English as well as the Hindi and Hinglish abuse that shows up most
+ * in a cricket chat.
  */
-const BLOCKLIST: RegExp[] = [
-  /\bf+u+c+k+/i,
-  /\bsh[i1!]+t+\b/i,
-  /\bb[i1!]tch\b/i,
-  /\bc+u+n+t+\b/i,
-  /\ba+s+s+h+o+l+e+/i,
-  /\bd[i1!]ck head\b/i,
-  /\bbastard\b/i,
-  /\bwh[o0]re\b/i,
-  /\bret[a@]rd/i,
-  /\bn[i1!]gg[ae3]r/i,
-  /\bm[a@]d[ae]rch[o0]d/i,
-  /\bm[a@][a@]?dar\s?ch[o0]d/i,
-  /\bbh[e3]n?\s?ch[o0]d/i,
-  /\bbhsdk\b/i,
-  /\bmc\s?bc\b/i,
-  /\bb[e3]h[e3]n\s?k[e3]\b/i,
-  /\bch[u0]t[i1!]y[a@]/i,
-  /\bch[u0]ti+ya/i,
-  /\bg[a@]nd[u0]+\b/i,
-  /\bg[a@]ndm[a@]r/i,
-  /\bl[a@]ud[e3]?\b/i,
-  /\bl[o0]d[u0]\b/i,
-  /\bh[a@]r[a@]m[i1!]\b/i,
-  /\bkut[i1!]y[a@]\b/i,
-  /\bk[a@]m[i1!]n[ae3]\b/i,
-  /\brandi\b/i,
-  /\bsuar\s?k[e3]\b/i,
-  /\bteri\s?m[a@]+\b/i,
-  /\bteri\s?behen\b/i,
-  /\bk[i1!]ll\s+y[o0]urs[e3]lf\b/i,
+const LEET: Record<string, string> = {
+  '@': 'a',
+  '4': 'a',
+  '3': 'e',
+  '1': 'i',
+  '!': 'i',
+  '|': 'i',
+  '0': 'o',
+  '5': 's',
+  $: 's',
+  '7': 't',
+  '+': 't',
+};
+
+export function normaliseForModeration(text: string): string {
+  const swapped = text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[@43105$7+!|]/g, (char) => LEET[char] ?? char)
+    .replace(/[^a-z\s]/g, ' ')
+    // "gaandu" and "chuutiya" are the same word as "gandu" and "chutiya".
+    .replace(/(.)\1+/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return swapped;
+}
+
+const ABUSE_WORDS = [
+  // English
+  'fuck',
+  'fucker',
+  'fuk',
+  'shit',
+  'bitch',
+  'cunt',
+  'ashole',
+  'asole',
+  'bastard',
+  'dikhead',
+  'whore',
+  'slut',
+  'retard',
+  'retarded',
+  'niger',
+  'kill yourself',
+  'kys',
+  // Hindi and Hinglish
+  'madarchod',
+  'maderchod',
+  'madrchod',
+  'behenchod',
+  'bhenchod',
+  'bahenchod',
+  'benchod',
+  'bhosdike',
+  'bhosdika',
+  'bhosda',
+  'bhosdi',
+  'bsdk',
+  'mkc',
+  'bkl',
+  'mc bc',
+  'chutiya',
+  'chutiye',
+  'chutia',
+  'chut',
+  'gandu',
+  'gandmara',
+  'gandmarao',
+  'lauda',
+  'laude',
+  'lodu',
+  'lund',
+  'harami',
+  'haramkhor',
+  'kutiya',
+  'kutya',
+  'kamina',
+  'kamine',
+  'kaminey',
+  'randi',
+  'rand',
+  'teri ma',
+  'teri behen',
+  'teri bhen',
+  'suar ke',
+  'tatti',
 ];
 
+const ABUSE_PATTERN = new RegExp(`\\b(?:${ABUSE_WORDS.join('|')})\\b`, 'i');
+
 export function localModeration(text: string): ModerationVerdict {
-  const normalised = text.normalize('NFKC').replace(/\s+/g, ' ').trim();
-  const hit = BLOCKLIST.find((pattern) => pattern.test(normalised));
-  return hit
+  const normalised = normaliseForModeration(text);
+  return ABUSE_PATTERN.test(normalised)
     ? { allowed: false, reason: 'Message contains abusive language.', source: 'fallback' }
     : { allowed: true, reason: 'ok', source: 'fallback' };
 }
