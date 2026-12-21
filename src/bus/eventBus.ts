@@ -2,6 +2,7 @@ import type { Redis } from 'ioredis';
 import { env } from '../config/env.js';
 import { logger } from '../util/logger.js';
 import { hub } from '../ws/hub.js';
+import { pulseService } from '../services/pulseService.js';
 import type { BallMessage, ServerMessage } from '../ws/messages.js';
 
 const CHANNEL = 'krikbuzz:events';
@@ -90,6 +91,9 @@ class EventBus {
   private deliverLocally(matchId: string, payload: ServerMessage): void {
     if (payload.type === 'ball') {
       hub.broadcastBall(payload);
+      // Every instance sees every ball, so every instance knows which balls are
+      // still open for reactions. A map write, after the broadcast.
+      pulseService.noteBall(matchId, payload.seq);
       return;
     }
     if (payload.type === 'commentary') {

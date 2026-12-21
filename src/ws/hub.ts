@@ -42,7 +42,7 @@ export interface RegisterOptions {
 let clientCounter = 0;
 
 /** Message types a Data Saver client receives at most once every few seconds. */
-const THROTTLED_TYPES = new Set(['chat', 'leaderboard']);
+const THROTTLED_TYPES = new Set(['chat', 'leaderboard', 'pulse', 'league_leaderboard']);
 
 /**
  * One in-process registry of sockets per match.

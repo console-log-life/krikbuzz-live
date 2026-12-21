@@ -65,8 +65,12 @@ export const chatLimiter = new SlidingWindowLimiter(5, 10_000);
 /** "Ask the match" is backed by a model, so it gets a tighter window. */
 export const askLimiter = new SlidingWindowLimiter(10, 60_000);
 
+/** Crowd Pulse: ten taps per ten seconds per fan. */
+export const reactionLimiter = new SlidingWindowLimiter(10, 10_000);
+
 const sweeper = setInterval(() => {
   chatLimiter.sweep();
   askLimiter.sweep();
+  reactionLimiter.sweep();
 }, 60_000);
 sweeper.unref?.();

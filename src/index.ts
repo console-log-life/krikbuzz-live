@@ -8,6 +8,7 @@ import { seedAdmin } from './services/authService.js';
 import { attachWebSocketServer } from './ws/server.js';
 import { hub } from './ws/hub.js';
 import { eventBus } from './bus/eventBus.js';
+import { pulseService } from './services/pulseService.js';
 import { simulatorLock } from './bus/lock.js';
 import { simulator } from './sim/simulator.js';
 
@@ -16,6 +17,7 @@ async function main(): Promise<void> {
   await runMigrations();
   await seedAdmin();
   await eventBus.init();
+  await pulseService.init();
 
   const app = createApp();
   const server = http.createServer(app);
@@ -51,6 +53,7 @@ async function main(): Promise<void> {
     wss.close();
     server.close();
     await simulatorLock.release();
+    await pulseService.close();
     await eventBus.close();
     await disconnectMongo();
     process.exit(0);

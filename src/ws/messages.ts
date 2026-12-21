@@ -31,6 +31,34 @@ export interface CommentaryMessage {
 }
 
 /**
+ * The crowd's reaction to one ball.
+ *
+ * Aggregated: at most one of these a second per match, however many fans are
+ * tapping. `intensity` is 0-100, reactions a second over the last ten seconds
+ * scaled against the loudest this match has been.
+ */
+export interface PulseMessage {
+  type: 'pulse';
+  matchId: string;
+  seq: number;
+  counts: Record<string, number>;
+  intensity: number;
+  total: number;
+}
+
+/**
+ * A private league's standings, sent only to the members of that league who are
+ * connected. Computed from the same scored predictions as the main leaderboard.
+ */
+export interface LeagueLeaderboardMessage {
+  type: 'league_leaderboard';
+  matchId: string;
+  leagueId: string;
+  leagueName: string;
+  entries: LeaderboardRow[];
+}
+
+/**
  * Sent to a Data Saver client so it can show how much the mode has saved.
  * `full` is what the same messages would have cost in the normal format.
  */
@@ -137,6 +165,8 @@ export type ServerMessage =
   | CommentaryMessage
   | WinProbabilityMessage
   | CatchupMessage
+  | PulseMessage
+  | LeagueLeaderboardMessage
   | DataUsageMessage
   | ChatMessageEvent
   | LeaderboardMessage

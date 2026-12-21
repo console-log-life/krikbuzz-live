@@ -16,7 +16,9 @@ import { askMatch } from '../features/ask.js';
 import { isLang } from '../features/commentaryTemplates.js';
 import { turningPoints, winProbabilitySeries } from '../services/winProbabilityService.js';
 import { recapSince } from '../services/catchupService.js';
-import { askLimiter } from '../services/rateLimiter.js';
+import { askLimiter, reactionLimiter } from '../services/rateLimiter.js';
+import { pulseService } from '../services/pulseService.js';
+import { REACTIONS, isReaction } from '../core/pulse.js';
 import { simulator } from '../sim/simulator.js';
 import { BUCKETS } from '../core/predictions.js';
 import { batterLines, bowlerLines, snapshot } from '../core/scoreboard.js';
@@ -42,6 +44,17 @@ const chatSchema = z.object({
 
 const askSchema = z.object({
   question: z.string().trim().min(3, 'Question is too short.').max(300),
+});
+
+const reactionSchema = z.object({
+  seq: z.coerce.number().int().min(1),
+  emoji: z.string().refine(isReaction, {
+    message: `Reaction must be one of ${REACTIONS.join(' ')}.`,
+  }),
+});
+
+const pulseQuery = z.object({
+  seq: z.coerce.number().int().min(1).optional(),
 });
 
 const simulateSchema = z.object({
@@ -272,6 +285,49 @@ matchesRouter.post(
       text: body.text,
     });
     res.status(201).json({ message });
+  }),
+);
+
+/**
+ * One tap from one fan. Reactions are counted, never broadcast one by one: the
+ * crowd is published as a single `pulse` message at most once a second.
+ */
+matchesRouter.post(
+  '/matches/:id/react',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const { id } = idParam.parse(req.params);
+    const body = reactionSchema.parse(req.body);
+    const user = req.user!;
+
+    const decision = reactionLimiter.check(`${id}:${user.id}`);
+    if (!decision.allowed) {
+      throw tooManyRequests('Too many reactions: 10 per 10 seconds.', {
+        retryAfterMs: decision.retryAfterMs,
+      });
+    }
+
+    const pulse = await pulseService.react({
+      matchId: id,
+      seq: body.seq,
+      userId: user.id,
+      emoji: body.emoji,
+    });
+    res.status(201).json({ pulse, yours: body.emoji });
+  }),
+);
+
+matchesRouter.get(
+  '/matches/:id/pulse',
+  asyncHandler(async (req, res) => {
+    const { id } = idParam.parse(req.params);
+    const query = pulseQuery.parse(req.query);
+    const seq = query.seq ?? (await latestSeq(id));
+    if (seq <= 0) {
+      res.json({ pulse: { seq: 0, counts: {}, top: [], total: 0, intensity: 0 } });
+      return;
+    }
+    res.json({ pulse: await pulseService.view(id, seq) });
   }),
 );
 
