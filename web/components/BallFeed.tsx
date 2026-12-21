@@ -1,4 +1,7 @@
-import type { Ball, CommentaryLine } from '@/lib/types';
+import { LANGUAGE_LABELS, type Ball, type CommentaryLine, type Lang } from '@/lib/types';
+
+/** BCP-47 tags, so a screen reader reads each line with the right voice. */
+const SPEECH_TAGS: Record<Lang, string> = { en: 'en', hi: 'hi', hinglish: 'hi-Latn' };
 
 /** The short label a scorer would write in the book. */
 function ballLabel(ball: Ball): string {
@@ -34,17 +37,28 @@ interface Props {
   balls: Ball[];
   commentary: Record<number, CommentaryLine>;
   loading: boolean;
+  lang?: Lang;
+  commentaryLoading?: boolean;
 }
 
-export function BallFeed({ balls, commentary, loading }: Props) {
+export function BallFeed({
+  balls,
+  commentary,
+  loading,
+  lang = 'en',
+  commentaryLoading = false,
+}: Props) {
   const feed = [...balls].reverse();
   const latest = balls[balls.length - 1];
 
   return (
     <section className="card" aria-label="Ball by ball feed">
-      <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-white/60">
-        Ball by ball
-      </h2>
+      <div className="mb-3 flex items-baseline justify-between gap-2">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-white/60">Ball by ball</h2>
+        <span className="text-xs text-white/40">
+          {commentaryLoading ? 'Loading commentary\u2026' : `${LANGUAGE_LABELS[lang]} commentary`}
+        </span>
+      </div>
 
       {/* New balls are announced politely, without stealing focus. */}
       <p className="sr-only-live" aria-live="polite" aria-atomic="true">
@@ -76,7 +90,7 @@ export function BallFeed({ balls, commentary, loading }: Props) {
                   {ball.over}.{ball.ballInOver} · {ball.bowler} to {ball.batter} ·{' '}
                   {ball.score.runs}/{ball.score.wickets}
                 </p>
-                <p className="text-sm">
+                <p className="text-sm" lang={SPEECH_TAGS[commentary[ball.seq]?.lang ?? lang]}>
                   {commentary[ball.seq]?.text ?? describeBall(ball)}
                 </p>
               </div>

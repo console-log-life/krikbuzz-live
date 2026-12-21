@@ -331,6 +331,7 @@ describe('a Data Saver socket end to end', () => {
     const hello = await client.waitFor('hello');
     expect(hello['mode']).toBe('lite');
     expect((hello['roster'] as string[]).slice(0, 2)).toEqual(HOME_TEAM.players.slice(0, 2));
+    expect(hello['teams']).toEqual(TEAMS);
     await client.close();
   });
 

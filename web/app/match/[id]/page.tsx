@@ -3,6 +3,8 @@
 import { use } from 'react';
 import Link from 'next/link';
 import { useMatchFeed } from '@/lib/useMatchFeed';
+import { usePreference } from '@/lib/usePreference';
+import { LANGUAGES, type DataMode, type Lang } from '@/lib/types';
 import { Scoreboard } from '@/components/Scoreboard';
 import { BallFeed } from '@/components/BallFeed';
 import { PredictionCard } from '@/components/PredictionCard';
@@ -15,10 +17,15 @@ import { WinProbability } from '@/components/WinProbability';
 import { TurningPoints } from '@/components/TurningPoints';
 import { CatchupCard } from '@/components/CatchupCard';
 import { InstallAndAlerts } from '@/components/InstallAndAlerts';
+import { FeedSettings } from '@/components/FeedSettings';
+
+const MODES: DataMode[] = ['full', 'lite'];
 
 export default function MatchCentrePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const feed = useMatchFeed(id);
+  const [lang, setLang, langReady] = usePreference<Lang>('lang', 'en', LANGUAGES);
+  const [mode, setMode, modeReady] = usePreference<DataMode>('mode', 'full', MODES);
+  const feed = useMatchFeed(id, { lang, mode });
 
   // The worm follows the side that batted first, so both names are needed.
   const firstBattingTeam =
@@ -59,6 +66,16 @@ export default function MatchCentrePage({ params }: { params: Promise<{ id: stri
       </div>
 
       <InstallAndAlerts lastBall={feed.balls[feed.balls.length - 1]} />
+
+      <FeedSettings
+        lang={lang}
+        onLangChange={setLang}
+        mode={mode}
+        onModeChange={setMode}
+        usage={feed.dataUsage}
+        ready={langReady && modeReady}
+        reconnecting={feed.status !== 'live'}
+      />
 
       <Scoreboard state={feed.state} />
 
@@ -104,7 +121,13 @@ export default function MatchCentrePage({ params }: { params: Promise<{ id: stri
                 ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
             }}
           />
-          <BallFeed balls={feed.balls} commentary={feed.commentary} loading={feed.loading} />
+          <BallFeed
+            balls={feed.balls}
+            commentary={feed.commentary}
+            loading={feed.loading}
+            lang={lang}
+            commentaryLoading={feed.commentaryLoading}
+          />
         </div>
 
         <div className="space-y-4">

@@ -6,7 +6,7 @@ import { REPLAY_BATCH, ballsSince } from '../services/ballService.js';
 import { RECAP_BALL_LIMIT, recapForBalls } from '../services/catchupService.js';
 import { MIN_RECAP_BALLS } from '../features/catchup.js';
 import { hub, type ClientMode, type HubClient } from './hub.js';
-import { getRoster, loadRoster } from './roster.js';
+import { getRoster, getTeams, loadRoster } from './roster.js';
 import { isLang, type Lang } from '../features/commentaryTemplates.js';
 import type { BallMessage } from './messages.js';
 import type { BallPayload } from '../models/ball.js';
@@ -136,7 +136,7 @@ export function attachWebSocketServer(server: HttpServer): WebSocketServer {
         instanceId: env.instanceId,
         lang,
         mode,
-        ...(mode === 'lite' ? { roster: getRoster(matchId) } : {}),
+        ...(mode === 'lite' ? { roster: getRoster(matchId), teams: getTeams(matchId) } : {}),
       });
     };
     if (mode === 'lite' && getRoster(matchId).length === 0) {

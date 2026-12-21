@@ -111,10 +111,30 @@ export type Bucket = '0-5' | '6-10' | '11+';
 
 export const BUCKETS: Bucket[] = ['0-5', '6-10', '11+'];
 
+/** The languages commentary can be delivered in. */
+export type Lang = 'en' | 'hi' | 'hinglish';
+
+export const LANGUAGES: Lang[] = ['en', 'hi', 'hinglish'];
+
+export const LANGUAGE_LABELS: Record<Lang, string> = {
+  en: 'English',
+  hi: '\u0939\u093f\u0928\u094d\u0926\u0940',
+  hinglish: 'Hinglish',
+};
+
+export type DataMode = 'full' | 'lite';
+
 export interface CommentaryLine {
   ballSeq: number;
   text: string;
   source: 'llm' | 'template';
+  lang?: Lang;
+}
+
+export interface DataUsage {
+  sent: number;
+  full: number;
+  savedPct: number;
 }
 
 export interface WinProbabilityPoint {

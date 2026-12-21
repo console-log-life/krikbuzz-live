@@ -1,11 +1,22 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { WS_URL, api } from './api';
+import {
+  decodeLiteBall,
+  decodeLiteWinProbability,
+  isLiteBall,
+  type LiteBall,
+  type LiteContext,
+  type LiteWinProbability,
+} from './lite';
 import type {
   Ball,
   ChatMessage,
   CommentaryLine,
+  DataMode,
+  DataUsage,
+  Lang,
   LeaderboardRow,
   MatchState,
   CatchupRecap,
@@ -36,10 +47,18 @@ const MAX_CHAT = 60;
 /** Backoff schedule for reconnects, in milliseconds. */
 const BACKOFF = [1_000, 2_000, 4_000, 8_000, 15_000];
 
+export interface MatchFeedOptions {
+  /** The language commentary is delivered in. Default English. */
+  lang?: Lang;
+  /** `lite` asks the server for the compact encoding. Default `full`. */
+  mode?: DataMode;
+}
+
 export interface MatchFeed {
   status: ConnectionStatus;
   balls: Ball[];
   commentary: Record<number, CommentaryLine>;
+  commentaryLoading: boolean;
   chat: ChatMessage[];
   leaderboard: LeaderboardRow[];
   state: MatchState | null;
@@ -53,6 +72,7 @@ export interface MatchFeed {
   turningPoints: TurningPoint[];
   turningPointsError: string | null;
   refreshTurningPoints: () => void;
+  dataUsage: DataUsage | null;
   loading: boolean;
   error: string | null;
   reload: () => void;
@@ -65,11 +85,18 @@ export interface MatchFeed {
  * highest `seq` seen is remembered, so a reconnect asks for `since=lastSeq` and
  * the server replays exactly what was missed; anything at or below that seq is
  * dropped, which makes a duplicate harmless.
+ *
+ * Changing the language or turning Data Saver on reconnects with that same
+ * `since`, so the switch costs nothing but the balls bowled in the meantime.
  */
-export function useMatchFeed(matchId: string): MatchFeed {
+export function useMatchFeed(matchId: string, options: MatchFeedOptions = {}): MatchFeed {
+  const lang: Lang = options.lang ?? 'en';
+  const mode: DataMode = options.mode ?? 'full';
+
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
   const [balls, setBalls] = useState<Ball[]>([]);
   const [commentary, setCommentary] = useState<Record<number, CommentaryLine>>({});
+  const [commentaryLoading, setCommentaryLoading] = useState(true);
   const [chat, setChat] = useState<ChatMessage[]>([]);
   const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
   const [state, setState] = useState<MatchState | null>(null);
@@ -80,6 +107,7 @@ export function useMatchFeed(matchId: string): MatchFeed {
   const [winSeries, setWinSeries] = useState<WinProbabilityPoint[]>([]);
   const [turningPoints, setTurningPoints] = useState<TurningPoint[]>([]);
   const [turningPointsError, setTurningPointsError] = useState<string | null>(null);
+  const [dataUsage, setDataUsage] = useState<DataUsage | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -89,6 +117,10 @@ export function useMatchFeed(matchId: string): MatchFeed {
   const retryRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closedRef = useRef(false);
+  /** Recent balls, for decoding a compact win probability reading. */
+  const recentRef = useRef<Ball[]>([]);
+  /** The squad and team names a Data Saver socket is given in `hello`. */
+  const liteRef = useRef<LiteContext>({ matchId, roster: [], teams: ['', ''] });
 
   const reload = useCallback(() => setReloadKey((key) => key + 1), []);
   const dismissRecap = useCallback(() => setRecap(null), []);
@@ -105,6 +137,7 @@ export function useMatchFeed(matchId: string): MatchFeed {
     // Dedupe: a ball at or below the high-water mark has already been shown.
     if (ball.seq <= lastSeqRef.current) return;
     lastSeqRef.current = ball.seq;
+    recentRef.current = [...recentRef.current, ball].slice(-MAX_FEED);
     setLastSeq(ball.seq);
     setBalls((previous) => [...previous, ball].slice(-MAX_FEED));
     setState((previous) =>
@@ -130,31 +163,20 @@ export function useMatchFeed(matchId: string): MatchFeed {
     Promise.all([
       api.state(matchId),
       api.balls(matchId, 0),
-      api.commentary(matchId, 0),
       api.chatHistory(matchId),
       api.leaderboard(matchId),
       api.winProbability(matchId, 0),
       api.turningPoints(matchId),
     ])
-      .then(([
-        stateResult,
-        ballsResult,
-        commentaryResult,
-        chatResult,
-        boardResult,
-        winResult,
-        turningResult,
-      ]) => {
+      .then(([stateResult, ballsResult, chatResult, boardResult, winResult, turningResult]) => {
         if (cancelled) return;
         const recent = ballsResult.balls.slice(-MAX_FEED);
         const highest = recent.length > 0 ? (recent[recent.length - 1] as Ball).seq : 0;
         lastSeqRef.current = highest;
+        recentRef.current = recent;
         setLastSeq(highest);
         setState(stateResult);
         setBalls(recent);
-        setCommentary(
-          Object.fromEntries(commentaryResult.commentary.map((line) => [line.ballSeq, line])),
-        );
         setChat(chatResult.messages.slice(-MAX_CHAT));
         setLeaderboard(boardResult.leaderboard);
         setWinSeries(winResult.series.slice(-MAX_SERIES));
@@ -172,13 +194,44 @@ export function useMatchFeed(matchId: string): MatchFeed {
     };
   }, [matchId, reloadKey]);
 
+  // Commentary is per language, so it reloads when the fan switches.
+  useEffect(() => {
+    let cancelled = false;
+    setCommentaryLoading(true);
+    setCommentary({});
+
+    api
+      .commentary(matchId, 0, lang)
+      .then((result) => {
+        if (cancelled) return;
+        setCommentary(Object.fromEntries(result.commentary.map((line) => [line.ballSeq, line])));
+        setCommentaryLoading(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        // Commentary is a nicety: the feed carries on without it.
+        setCommentaryLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [matchId, lang, reloadKey]);
+
   // The socket, with exponential backoff on reconnect.
   useEffect(() => {
     closedRef.current = false;
+    liteRef.current = { matchId, roster: [], teams: ['', ''] };
 
     const connect = () => {
       if (closedRef.current) return;
-      const url = `${WS_URL}?matchId=${encodeURIComponent(matchId)}&since=${lastSeqRef.current}`;
+      const params = new URLSearchParams({
+        matchId,
+        since: String(lastSeqRef.current),
+        lang,
+      });
+      if (mode === 'lite') params.set('mode', 'lite');
+      const url = `${WS_URL}?${params.toString()}`;
       setStatus(retryRef.current === 0 ? 'connecting' : 'reconnecting');
 
       let socket: WebSocket;
@@ -204,8 +257,22 @@ export function useMatchFeed(matchId: string): MatchFeed {
         }
 
         switch (message['type']) {
+          case 'hello':
+            if (Array.isArray(message['roster'])) {
+              liteRef.current = {
+                matchId,
+                roster: message['roster'] as string[],
+                teams: (message['teams'] as [string, string]) ?? ['', ''],
+              };
+            }
+            break;
           case 'ball':
-            applyBall(message['ball'] as Ball);
+            // A Data Saver ball keeps the same type and seq, with short keys.
+            applyBall(
+              isLiteBall(message)
+                ? decodeLiteBall(message as unknown as LiteBall, liteRef.current)
+                : (message['ball'] as Ball),
+            );
             break;
           case 'commentary': {
             const line = message as unknown as CommentaryLine;
@@ -225,7 +292,13 @@ export function useMatchFeed(matchId: string): MatchFeed {
             });
             break;
           case 'win_probability': {
-            const point = message as unknown as WinProbabilityPoint;
+            const point =
+              message['battingTeamPct'] === undefined
+                ? decodeLiteWinProbability(
+                    message as unknown as LiteWinProbability,
+                    recentRef.current.find((ball) => ball.seq === message['seq']),
+                  )
+                : (message as unknown as WinProbabilityPoint);
             setWinSeries((previous) => {
               // The series is keyed by ball seq, so a repeat is simply ignored.
               if (previous.some((existing) => existing.seq === point.seq)) return previous;
@@ -233,6 +306,13 @@ export function useMatchFeed(matchId: string): MatchFeed {
             });
             break;
           }
+          case 'data_usage':
+            setDataUsage({
+              sent: message['sent'] as number,
+              full: message['full'] as number,
+              savedPct: message['savedPct'] as number,
+            });
+            break;
           case 'leaderboard':
             setLeaderboard(message['entries'] as LeaderboardRow[]);
             break;
@@ -287,12 +367,18 @@ export function useMatchFeed(matchId: string): MatchFeed {
       socketRef.current?.close();
       socketRef.current = null;
     };
-  }, [matchId, applyBall, refreshTurningPoints]);
+  }, [matchId, lang, mode, applyBall, refreshTurningPoints]);
+
+  const winCurrent = useMemo(
+    () => (winSeries.length > 0 ? (winSeries[winSeries.length - 1] as WinProbabilityPoint) : null),
+    [winSeries],
+  );
 
   return {
     status,
     balls,
     commentary,
+    commentaryLoading,
     chat,
     leaderboard,
     state,
@@ -302,10 +388,11 @@ export function useMatchFeed(matchId: string): MatchFeed {
     recap,
     dismissRecap,
     winSeries,
-    winCurrent: winSeries.length > 0 ? (winSeries[winSeries.length - 1] as WinProbabilityPoint) : null,
+    winCurrent,
     turningPoints,
     turningPointsError,
     refreshTurningPoints,
+    dataUsage,
     loading,
     error,
     reload,

@@ -112,6 +112,8 @@ export interface HelloMessage {
   mode?: 'full' | 'lite';
   /** Squad names, home then away, sent only to a Data Saver client. */
   roster?: string[];
+  /** Team names, home then away, sent only to a Data Saver client. */
+  teams?: [string, string];
 }
 
 export interface SyncedMessage {

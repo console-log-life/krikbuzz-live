@@ -5,6 +5,7 @@ import type {
   WinProbabilityPoint,
   ChatMessage,
   CommentaryLine,
+  Lang,
   LeaderboardRow,
   MatchState,
   MatchSummary,
@@ -83,8 +84,10 @@ export const api = {
   balls: (id: string, since = 0) =>
     request<{ balls: Ball[] }>(`/api/matches/${id}/balls?since=${since}&limit=60`),
 
-  commentary: (id: string, since = 0) =>
-    request<{ commentary: CommentaryLine[] }>(`/api/matches/${id}/commentary?since=${since}`),
+  commentary: (id: string, since = 0, lang: Lang = 'en') =>
+    request<{ commentary: CommentaryLine[]; lang: Lang }>(
+      `/api/matches/${id}/commentary?since=${since}&lang=${lang}`,
+    ),
 
   catchup: (id: string, since: number) =>
     request<{ recap: CatchupRecap | null }>(`/api/matches/${id}/catchup?since=${since}`),

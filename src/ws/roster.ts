@@ -12,6 +12,8 @@ import type { PlayerRef } from './lite.js';
  */
 const rosters = new Map<string, string[]>();
 const indexes = new Map<string, Map<string, number>>();
+/** Home team name first, away second: innings 1 is the home side batting. */
+const teamNames = new Map<string, [string, string]>();
 
 export async function loadRoster(matchId: string): Promise<string[]> {
   const cached = rosters.get(matchId);
@@ -25,6 +27,7 @@ export async function loadRoster(matchId: string): Promise<string[]> {
     if (roster.length > 0) {
       rosters.set(matchId, roster);
       indexes.set(matchId, new Map(roster.map((name, index) => [name, index])));
+      teamNames.set(matchId, [match?.teams?.home?.name ?? '', match?.teams?.away?.name ?? '']);
     }
     return roster;
   } catch (err) {
@@ -35,6 +38,11 @@ export async function loadRoster(matchId: string): Promise<string[]> {
 
 export function getRoster(matchId: string): string[] {
   return rosters.get(matchId) ?? [];
+}
+
+/** The two team names, so a compact ball needs to carry only the innings number. */
+export function getTeams(matchId: string): [string, string] {
+  return teamNames.get(matchId) ?? ['', ''];
 }
 
 /** A lookup that turns a name into its position, falling back to the name. */
@@ -49,8 +57,10 @@ export function clearRoster(matchId?: string): void {
   if (matchId) {
     rosters.delete(matchId);
     indexes.delete(matchId);
+    teamNames.delete(matchId);
     return;
   }
   rosters.clear();
   indexes.clear();
+  teamNames.clear();
 }
