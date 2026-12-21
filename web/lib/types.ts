@@ -88,6 +88,31 @@ export interface LeaderboardRow {
   predictions: number;
 }
 
+export interface League {
+  id: string;
+  name: string;
+  code: string;
+  ownerId: string;
+  ownerName: string;
+  memberCount: number;
+  isOwner: boolean;
+  joinedAt: string | null;
+}
+
+export interface LeagueMember {
+  userId: string;
+  userName: string;
+  joinedAt: string;
+  isOwner: boolean;
+}
+
+/** A league's standings, as the socket pushes them after each over. */
+export interface LeagueBoard {
+  leagueId: string;
+  leagueName: string;
+  entries: LeaderboardRow[];
+}
+
 export interface ChatMessage {
   id: string;
   userId: string;

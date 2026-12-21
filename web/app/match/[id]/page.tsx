@@ -4,6 +4,7 @@ import { use } from 'react';
 import Link from 'next/link';
 import { useMatchFeed } from '@/lib/useMatchFeed';
 import { usePreference } from '@/lib/usePreference';
+import { useAuth } from '@/lib/auth';
 import { LANGUAGES, type DataMode, type Lang } from '@/lib/types';
 import { Scoreboard } from '@/components/Scoreboard';
 import { BallFeed } from '@/components/BallFeed';
@@ -19,6 +20,7 @@ import { CatchupCard } from '@/components/CatchupCard';
 import { InstallAndAlerts } from '@/components/InstallAndAlerts';
 import { FeedSettings } from '@/components/FeedSettings';
 import { CrowdPulse } from '@/components/CrowdPulse';
+import { MatchLeagues } from '@/components/MatchLeagues';
 
 const MODES: DataMode[] = ['full', 'lite'];
 
@@ -26,7 +28,8 @@ export default function MatchCentrePage({ params }: { params: Promise<{ id: stri
   const { id } = use(params);
   const [lang, setLang, langReady] = usePreference<Lang>('lang', 'en', LANGUAGES);
   const [mode, setMode, modeReady] = usePreference<DataMode>('mode', 'full', MODES);
-  const feed = useMatchFeed(id, { lang, mode });
+  const { token } = useAuth();
+  const feed = useMatchFeed(id, { lang, mode, token });
 
   // The worm follows the side that batted first, so both names are needed.
   const firstBattingTeam =
@@ -147,6 +150,7 @@ export default function MatchCentrePage({ params }: { params: Promise<{ id: stri
             onRefresh={feed.refreshTurningPoints}
           />
           <Leaderboard rows={feed.leaderboard} loading={feed.loading} />
+          <MatchLeagues matchId={id} boards={feed.leagueBoards} />
           <AskBox matchId={id} />
           <ChatPanel matchId={id} messages={feed.chat} loading={feed.loading} />
         </div>

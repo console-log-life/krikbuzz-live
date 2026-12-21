@@ -7,6 +7,8 @@ import type {
   CommentaryLine,
   Lang,
   LeaderboardRow,
+  League,
+  LeagueMember,
   MatchState,
   MatchSummary,
   Prediction,
@@ -33,7 +35,7 @@ export class ApiError extends Error {
 }
 
 interface RequestOptions {
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   body?: unknown;
   token?: string | null;
   signal?: AbortSignal;
@@ -142,6 +144,42 @@ export const api = {
       token,
       body: { question },
     }),
+
+  leagues: (token: string) => request<{ leagues: League[] }>('/api/leagues', { token }),
+
+  createLeague: (token: string, name: string) =>
+    request<{ league: League }>('/api/leagues', { method: 'POST', token, body: { name } }),
+
+  joinLeague: (token: string, code: string) =>
+    request<{ league: League }>('/api/leagues/join', { method: 'POST', token, body: { code } }),
+
+  league: (token: string, leagueId: string) =>
+    request<{ league: League; members: LeagueMember[] }>(`/api/leagues/${leagueId}`, { token }),
+
+  leagueLeaderboard: (token: string, leagueId: string, matchId: string) =>
+    request<{ league: League; leaderboard: LeaderboardRow[] }>(
+      `/api/leagues/${leagueId}/leaderboard?matchId=${matchId}`,
+      { token },
+    ),
+
+  renameLeague: (token: string, leagueId: string, name: string) =>
+    request<{ league: League }>(`/api/leagues/${leagueId}`, {
+      method: 'PATCH',
+      token,
+      body: { name },
+    }),
+
+  leaveLeague: (token: string, leagueId: string) =>
+    request<{ removed: boolean; deleted: boolean }>(`/api/leagues/${leagueId}/members/me`, {
+      method: 'DELETE',
+      token,
+    }),
+
+  removeLeagueMember: (token: string, leagueId: string, userId: string) =>
+    request<{ removed: boolean; deleted: boolean }>(
+      `/api/leagues/${leagueId}/members/${userId}`,
+      { method: 'DELETE', token },
+    ),
 
   simulate: (id: string, token: string, body: { action: string; intervalMs?: number }) =>
     request<{ simulator: { running: boolean; intervalMs: number } }>(

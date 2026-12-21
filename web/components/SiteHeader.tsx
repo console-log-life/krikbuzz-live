@@ -13,7 +13,10 @@ export function SiteHeader() {
           Krikbuzz <span className="text-pitch-500">Live</span>
         </Link>
 
-        <nav aria-label="Account" className="flex items-center gap-2 text-sm">
+        <nav aria-label="Main" className="flex items-center gap-3 text-sm">
+          <Link href="/leagues" className="text-pitch-100 underline-offset-4 hover:underline">
+            Leagues
+          </Link>
           {loading ? (
             <span className="skeleton h-8 w-24" aria-hidden="true" />
           ) : user ? (

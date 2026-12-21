@@ -18,6 +18,7 @@ import type {
   DataUsage,
   Lang,
   LeaderboardRow,
+  LeagueBoard,
   MatchState,
   CatchupRecap,
   PulseView,
@@ -54,6 +55,11 @@ export interface MatchFeedOptions {
   lang?: Lang;
   /** `lite` asks the server for the compact encoding. Default `full`. */
   mode?: DataMode;
+  /**
+   * The fan's token. Only used so the server can address messages meant for
+   * this fan, such as a private league's standings; the feed itself is public.
+   */
+  token?: string | null;
 }
 
 export interface MatchFeed {
@@ -76,6 +82,8 @@ export interface MatchFeed {
   refreshTurningPoints: () => void;
   dataUsage: DataUsage | null;
   pulse: PulseView | null;
+  /** Standings of the fan's private leagues, by league id, pushed each over. */
+  leagueBoards: Record<string, LeagueBoard>;
   /** The crowd's reaction counts, by ball seq, as the pulse reports them. */
   reactions: Record<number, ReactionCounts>;
   applyPulse: (pulse: PulseView) => void;
@@ -98,6 +106,7 @@ export interface MatchFeed {
 export function useMatchFeed(matchId: string, options: MatchFeedOptions = {}): MatchFeed {
   const lang: Lang = options.lang ?? 'en';
   const mode: DataMode = options.mode ?? 'full';
+  const token = options.token ?? null;
 
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
   const [balls, setBalls] = useState<Ball[]>([]);
@@ -115,6 +124,7 @@ export function useMatchFeed(matchId: string, options: MatchFeedOptions = {}): M
   const [turningPointsError, setTurningPointsError] = useState<string | null>(null);
   const [dataUsage, setDataUsage] = useState<DataUsage | null>(null);
   const [pulse, setPulse] = useState<PulseView | null>(null);
+  const [leagueBoards, setLeagueBoards] = useState<Record<string, LeagueBoard>>({});
   const [reactions, setReactions] = useState<Record<number, ReactionCounts>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -258,6 +268,7 @@ export function useMatchFeed(matchId: string, options: MatchFeedOptions = {}): M
         lang,
       });
       if (mode === 'lite') params.set('mode', 'lite');
+      if (token) params.set('token', token);
       const url = `${WS_URL}?${params.toString()}`;
       setStatus(retryRef.current === 0 ? 'connecting' : 'reconnecting');
 
@@ -345,6 +356,15 @@ export function useMatchFeed(matchId: string, options: MatchFeedOptions = {}): M
             setReactions((previous) => ({ ...previous, [next.seq]: next.counts }));
             break;
           }
+          case 'league_leaderboard': {
+            const board: LeagueBoard = {
+              leagueId: message['leagueId'] as string,
+              leagueName: message['leagueName'] as string,
+              entries: (message['entries'] as LeagueBoard['entries']) ?? [],
+            };
+            setLeagueBoards((previous) => ({ ...previous, [board.leagueId]: board }));
+            break;
+          }
           case 'data_usage':
             setDataUsage({
               sent: message['sent'] as number,
@@ -406,7 +426,7 @@ export function useMatchFeed(matchId: string, options: MatchFeedOptions = {}): M
       socketRef.current?.close();
       socketRef.current = null;
     };
-  }, [matchId, lang, mode, applyBall, refreshTurningPoints]);
+  }, [matchId, lang, mode, token, applyBall, refreshTurningPoints]);
 
   const winCurrent = useMemo(
     () => (winSeries.length > 0 ? (winSeries[winSeries.length - 1] as WinProbabilityPoint) : null),
@@ -433,6 +453,7 @@ export function useMatchFeed(matchId: string, options: MatchFeedOptions = {}): M
     refreshTurningPoints,
     dataUsage,
     pulse,
+    leagueBoards,
     reactions,
     applyPulse,
     loading,
