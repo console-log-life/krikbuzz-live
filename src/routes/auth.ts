@@ -1,0 +1,44 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { asyncHandler } from '../util/async.js';
+import { login, signup } from '../services/authService.js';
+import { requireAuth } from '../middleware/auth.js';
+
+export const authRouter: Router = Router();
+
+const signupSchema = z.object({
+  email: z.string().trim().email('A valid email is required.'),
+  password: z.string().min(8, 'Password must be at least 8 characters.').max(128),
+  name: z.string().trim().min(2, 'Name must be at least 2 characters.').max(60),
+});
+
+const loginSchema = z.object({
+  email: z.string().trim().email('A valid email is required.'),
+  password: z.string().min(1, 'Password is required.'),
+});
+
+authRouter.post(
+  '/auth/signup',
+  asyncHandler(async (req, res) => {
+    const body = signupSchema.parse(req.body);
+    const result = await signup(body);
+    res.status(201).json(result);
+  }),
+);
+
+authRouter.post(
+  '/auth/login',
+  asyncHandler(async (req, res) => {
+    const body = loginSchema.parse(req.body);
+    const result = await login(body);
+    res.json(result);
+  }),
+);
+
+authRouter.get(
+  '/auth/me',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    res.json({ user: req.user });
+  }),
+);
