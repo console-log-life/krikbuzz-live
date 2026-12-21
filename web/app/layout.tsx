@@ -6,6 +6,9 @@ import { SiteHeader } from '@/components/SiteHeader';
 export const metadata: Metadata = {
   title: 'Krikbuzz Live',
   description: 'A real-time cricket match centre: ball-by-ball feed, predictions, chat and stats.',
+  manifest: '/manifest.webmanifest',
+  appleWebApp: { capable: true, title: 'Krikbuzz Live', statusBarStyle: 'black-translucent' },
+  icons: { icon: '/icon.svg', apple: '/icon.svg' },
 };
 
 export const viewport: Viewport = {

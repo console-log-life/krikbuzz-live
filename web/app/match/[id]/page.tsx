@@ -11,6 +11,7 @@ import { ChatPanel } from '@/components/ChatPanel';
 import { AskBox } from '@/components/AskBox';
 import { AdminControls } from '@/components/AdminControls';
 import { ConnectionStatus } from '@/components/ConnectionStatus';
+import { InstallAndAlerts } from '@/components/InstallAndAlerts';
 
 export default function MatchCentrePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -43,6 +44,8 @@ export default function MatchCentrePage({ params }: { params: Promise<{ id: stri
         </nav>
         <ConnectionStatus status={feed.status} lastSeq={feed.lastSeq} />
       </div>
+
+      <InstallAndAlerts lastBall={feed.balls[feed.balls.length - 1]} />
 
       <Scoreboard state={feed.state} />
 
