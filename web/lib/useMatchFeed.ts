@@ -9,6 +9,8 @@ import type {
   LeaderboardRow,
   MatchState,
   Score,
+  TurningPoint,
+  WinProbabilityPoint,
 } from './types';
 
 export type ConnectionStatus = 'connecting' | 'live' | 'reconnecting' | 'offline';
@@ -27,6 +29,8 @@ export interface InningsSummary {
 }
 
 const MAX_FEED = 60;
+/** The worm keeps the whole match; a T20 is at most a few hundred points. */
+const MAX_SERIES = 600;
 const MAX_CHAT = 60;
 /** Backoff schedule for reconnects, in milliseconds. */
 const BACKOFF = [1_000, 2_000, 4_000, 8_000, 15_000];
@@ -41,6 +45,11 @@ export interface MatchFeed {
   lastSeq: number;
   overEnd: OverEnd | null;
   inningsSummary: InningsSummary | null;
+  winSeries: WinProbabilityPoint[];
+  winCurrent: WinProbabilityPoint | null;
+  turningPoints: TurningPoint[];
+  turningPointsError: string | null;
+  refreshTurningPoints: () => void;
   loading: boolean;
   error: string | null;
   reload: () => void;
@@ -64,6 +73,9 @@ export function useMatchFeed(matchId: string): MatchFeed {
   const [lastSeq, setLastSeq] = useState(0);
   const [overEnd, setOverEnd] = useState<OverEnd | null>(null);
   const [inningsSummary, setInningsSummary] = useState<InningsSummary | null>(null);
+  const [winSeries, setWinSeries] = useState<WinProbabilityPoint[]>([]);
+  const [turningPoints, setTurningPoints] = useState<TurningPoint[]>([]);
+  const [turningPointsError, setTurningPointsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -75,6 +87,14 @@ export function useMatchFeed(matchId: string): MatchFeed {
   const closedRef = useRef(false);
 
   const reload = useCallback(() => setReloadKey((key) => key + 1), []);
+
+  const refreshTurningPoints = useCallback(() => {
+    setTurningPointsError(null);
+    api
+      .turningPoints(matchId)
+      .then(({ turningPoints: points }) => setTurningPoints(points))
+      .catch((err: Error) => setTurningPointsError(err.message));
+  }, [matchId]);
 
   const applyBall = useCallback((ball: Ball) => {
     // Dedupe: a ball at or below the high-water mark has already been shown.
@@ -108,8 +128,18 @@ export function useMatchFeed(matchId: string): MatchFeed {
       api.commentary(matchId, 0),
       api.chatHistory(matchId),
       api.leaderboard(matchId),
+      api.winProbability(matchId, 0),
+      api.turningPoints(matchId),
     ])
-      .then(([stateResult, ballsResult, commentaryResult, chatResult, boardResult]) => {
+      .then(([
+        stateResult,
+        ballsResult,
+        commentaryResult,
+        chatResult,
+        boardResult,
+        winResult,
+        turningResult,
+      ]) => {
         if (cancelled) return;
         const recent = ballsResult.balls.slice(-MAX_FEED);
         const highest = recent.length > 0 ? (recent[recent.length - 1] as Ball).seq : 0;
@@ -122,6 +152,8 @@ export function useMatchFeed(matchId: string): MatchFeed {
         );
         setChat(chatResult.messages.slice(-MAX_CHAT));
         setLeaderboard(boardResult.leaderboard);
+        setWinSeries(winResult.series.slice(-MAX_SERIES));
+        setTurningPoints(turningResult.turningPoints);
         setLoading(false);
       })
       .catch((err: Error) => {
@@ -180,10 +212,21 @@ export function useMatchFeed(matchId: string): MatchFeed {
               [...previous, message['message'] as ChatMessage].slice(-MAX_CHAT),
             );
             break;
+          case 'win_probability': {
+            const point = message as unknown as WinProbabilityPoint;
+            setWinSeries((previous) => {
+              // The series is keyed by ball seq, so a repeat is simply ignored.
+              if (previous.some((existing) => existing.seq === point.seq)) return previous;
+              return [...previous, point].slice(-MAX_SERIES);
+            });
+            break;
+          }
           case 'leaderboard':
             setLeaderboard(message['entries'] as LeaderboardRow[]);
             break;
           case 'over_end':
+            // Once an over, cheap, and off the ball path.
+            refreshTurningPoints();
             setOverEnd({
               innings: message['innings'] as number,
               over: message['over'] as number,
@@ -232,7 +275,7 @@ export function useMatchFeed(matchId: string): MatchFeed {
       socketRef.current?.close();
       socketRef.current = null;
     };
-  }, [matchId, applyBall]);
+  }, [matchId, applyBall, refreshTurningPoints]);
 
   return {
     status,
@@ -244,6 +287,11 @@ export function useMatchFeed(matchId: string): MatchFeed {
     lastSeq,
     overEnd,
     inningsSummary,
+    winSeries,
+    winCurrent: winSeries.length > 0 ? (winSeries[winSeries.length - 1] as WinProbabilityPoint) : null,
+    turningPoints,
+    turningPointsError,
+    refreshTurningPoints,
     loading,
     error,
     reload,

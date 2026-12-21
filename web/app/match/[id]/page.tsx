@@ -11,11 +11,23 @@ import { ChatPanel } from '@/components/ChatPanel';
 import { AskBox } from '@/components/AskBox';
 import { AdminControls } from '@/components/AdminControls';
 import { ConnectionStatus } from '@/components/ConnectionStatus';
+import { WinProbability } from '@/components/WinProbability';
+import { TurningPoints } from '@/components/TurningPoints';
 import { InstallAndAlerts } from '@/components/InstallAndAlerts';
 
 export default function MatchCentrePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const feed = useMatchFeed(id);
+
+  // The worm follows the side that batted first, so both names are needed.
+  const firstBattingTeam =
+    feed.winSeries.find((point) => point.innings === 1)?.battingTeam ??
+    (feed.state?.match.currentInnings === 1 ? (feed.state?.match.battingTeam ?? null) : null);
+  const secondBattingTeam =
+    feed.winSeries.find((point) => point.innings === 2)?.battingTeam ??
+    (feed.state?.match.currentInnings === 2
+      ? (feed.state?.match.battingTeam ?? null)
+      : (feed.state?.match.bowlingTeam ?? null));
 
   if (feed.error && !feed.state) {
     return (
@@ -49,6 +61,15 @@ export default function MatchCentrePage({ params }: { params: Promise<{ id: stri
 
       <Scoreboard state={feed.state} />
 
+      <WinProbability
+        series={feed.winSeries}
+        current={feed.winCurrent}
+        firstBattingTeam={firstBattingTeam}
+        secondBattingTeam={secondBattingTeam}
+        loading={feed.loading}
+        error={feed.error}
+      />
+
       {feed.inningsSummary && (
         <section className="card" aria-label="Innings summary">
           <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-white/60">
@@ -75,6 +96,12 @@ export default function MatchCentrePage({ params }: { params: Promise<{ id: stri
         </div>
 
         <div className="space-y-4">
+          <TurningPoints
+            points={feed.turningPoints}
+            loading={feed.loading}
+            error={feed.turningPointsError}
+            onRefresh={feed.refreshTurningPoints}
+          />
           <Leaderboard rows={feed.leaderboard} loading={feed.loading} />
           <AskBox matchId={id} />
           <ChatPanel matchId={id} messages={feed.chat} loading={feed.loading} />

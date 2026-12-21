@@ -116,3 +116,25 @@ export interface CommentaryLine {
   text: string;
   source: 'llm' | 'template';
 }
+
+export interface WinProbabilityPoint {
+  seq: number;
+  innings: number;
+  over: number;
+  ballInOver: number;
+  battingTeamPct: number;
+  bowlingTeamPct: number;
+  battingTeam: string;
+}
+
+export interface TurningPoint {
+  seq: number;
+  innings: number;
+  over: number;
+  ballInOver: number;
+  swing: number;
+  before: number;
+  after: number;
+  battingTeam: string;
+  description: string;
+}

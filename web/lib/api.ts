@@ -1,5 +1,7 @@
 import type {
   Ball,
+  TurningPoint,
+  WinProbabilityPoint,
   ChatMessage,
   CommentaryLine,
   LeaderboardRow,
@@ -82,6 +84,14 @@ export const api = {
 
   commentary: (id: string, since = 0) =>
     request<{ commentary: CommentaryLine[] }>(`/api/matches/${id}/commentary?since=${since}`),
+
+  winProbability: (id: string, since = 0) =>
+    request<{ series: WinProbabilityPoint[] }>(
+      `/api/matches/${id}/win-probability?since=${since}`,
+    ),
+
+  turningPoints: (id: string) =>
+    request<{ turningPoints: TurningPoint[] }>(`/api/matches/${id}/turning-points`),
 
   leaderboard: (id: string) =>
     request<{ leaderboard: LeaderboardRow[] }>(`/api/matches/${id}/leaderboard`),

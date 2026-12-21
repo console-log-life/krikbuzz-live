@@ -64,7 +64,7 @@ export function BallFeed({ balls, commentary, loading }: Props) {
       ) : (
         <ol className="space-y-2">
           {feed.map((ball) => (
-            <li key={ball.seq} className="flex gap-3">
+            <li key={ball.seq} id={`ball-${ball.seq}`} className="flex scroll-mt-24 gap-3">
               <span
                 className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums ${labelStyle(ball)}`}
                 aria-hidden="true"
