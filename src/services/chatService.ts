@@ -32,7 +32,7 @@ export async function postChatMessage(input: PostChatInput): Promise<ChatView> {
   const match = await Match.exists({ _id: input.matchId });
   if (!match) throw notFound(`Match ${input.matchId} does not exist.`);
 
-  const decision = chatLimiter.check(`${input.matchId}:${input.userId}`);
+  const decision = await chatLimiter.check(`${input.matchId}:${input.userId}`);
   if (!decision.allowed) {
     throw tooManyRequests('Slow down: 5 messages per 10 seconds.', {
       retryAfterMs: decision.retryAfterMs,

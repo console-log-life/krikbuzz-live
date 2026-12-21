@@ -10,6 +10,8 @@ import { hub } from './ws/hub.js';
 import { eventBus } from './bus/eventBus.js';
 import { pulseService } from './services/pulseService.js';
 import { pushService } from './services/pushService.js';
+import { initRateLimiters } from './services/rateLimiter.js';
+import { closeSharedRedis } from './bus/redisClient.js';
 import { simulatorLock } from './bus/lock.js';
 import { simulator } from './sim/simulator.js';
 
@@ -18,6 +20,7 @@ async function main(): Promise<void> {
   await runMigrations();
   await seedAdmin();
   await eventBus.init();
+  await initRateLimiters();
   await pulseService.init();
   await pushService.init();
 
@@ -57,6 +60,7 @@ async function main(): Promise<void> {
     await simulatorLock.release();
     await pulseService.close();
     await eventBus.close();
+    await closeSharedRedis();
     await disconnectMongo();
     process.exit(0);
   };

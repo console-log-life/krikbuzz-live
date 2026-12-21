@@ -300,7 +300,7 @@ matchesRouter.post(
     const body = reactionSchema.parse(req.body);
     const user = req.user!;
 
-    const decision = reactionLimiter.check(`${id}:${user.id}`);
+    const decision = await reactionLimiter.check(`${id}:${user.id}`);
     if (!decision.allowed) {
       throw tooManyRequests('Too many reactions: 10 per 10 seconds.', {
         retryAfterMs: decision.retryAfterMs,
@@ -338,7 +338,7 @@ matchesRouter.post(
     const { id } = idParam.parse(req.params);
     const body = askSchema.parse(req.body);
 
-    const decision = askLimiter.check(`${id}:${req.user!.id}`);
+    const decision = await askLimiter.check(`${id}:${req.user!.id}`);
     if (!decision.allowed) {
       throw tooManyRequests('Too many questions: 10 per minute.', {
         retryAfterMs: decision.retryAfterMs,

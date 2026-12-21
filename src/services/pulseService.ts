@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import type { Redis } from 'ioredis';
-import { env } from '../config/env.js';
 import { logger } from '../util/logger.js';
+import { getSharedRedis } from '../bus/redisClient.js';
 import { ReactionTally } from '../models/reaction.js';
 import { latestSeq } from './ballService.js';
 import {
@@ -218,22 +218,11 @@ export class PulseService {
   }
 
   async init(): Promise<void> {
-    if (!env.redisUrl) return;
-    try {
-      const { Redis: RedisClient } = await import('ioredis');
-      this.redis = new RedisClient(env.redisUrl, { maxRetriesPerRequest: 2, lazyConnect: true });
-      await this.redis.connect();
-      this.redis.on('error', (err: Error) =>
-        logger.warn('pulse redis error', { error: err.message }),
-      );
-      this.store = new RedisPulseStore(this.redis);
-      logger.info('crowd pulse: counting in redis');
-    } catch (err) {
-      logger.warn('crowd pulse: redis unavailable, counting in memory', {
-        error: (err as Error).message,
-      });
-      this.redis = null;
-    }
+    const redis = await getSharedRedis();
+    if (!redis) return;
+    this.redis = redis;
+    this.store = new RedisPulseStore(redis);
+    logger.info('crowd pulse: counting in redis');
   }
 
   /**
@@ -405,10 +394,11 @@ export class PulseService {
     this.store.clear();
   }
 
+  /** The Redis connection itself is shared, so it is closed once, centrally. */
   async close(): Promise<void> {
     this.reset();
-    await this.redis?.quit().catch(() => undefined);
     this.redis = null;
+    this.store = new MemoryPulseStore();
   }
 }
 

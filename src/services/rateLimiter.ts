@@ -1,12 +1,17 @@
+import type { Redis } from 'ioredis';
+import { getSharedRedis } from '../bus/redisClient.js';
+import { logger } from '../util/logger.js';
+
 /**
- * Sliding-window rate limiting, held in this process.
+ * Sliding-window rate limiting.
  *
- * Correct for a single instance, and for several instances behind a load
- * balancer with sticky sessions, since a fan's requests then land on one of
- * them. Without sticky sessions the effective limit becomes the window times the
- * number of instances; moving the window into a Redis sorted set
- * (ZREMRANGEBYSCORE then ZCARD then ZADD, under one key per user) would close
- * that gap, and is the one piece of state this server keeps in memory.
+ * One instance keeps the windows in memory. With `REDIS_URL` set they live in a
+ * Redis sorted set per fan per limit instead, so several instances behind a load
+ * balancer enforce one shared window rather than one each — a fan cannot get a
+ * fresh allowance by landing on another instance, with or without sticky
+ * sessions. If Redis errors or is slow to answer, the in-process window takes
+ * over for that call: a rate limit that fails closed would take the chat down
+ * with the cache.
  */
 export interface RateDecision {
   allowed: boolean;
@@ -59,18 +64,130 @@ export class SlidingWindowLimiter {
   }
 }
 
+/**
+ * The window, as one Redis round trip.
+ *
+ * Everything happens inside the script, so two instances cannot both read a
+ * count of 4 and both let a fifth message through: expire what has aged out,
+ * count what is left, and add the new hit only if there is room. Returns
+ * [allowed, remaining, retryAfterMs].
+ */
+const WINDOW_SCRIPT = `
+local key = KEYS[1]
+local now = tonumber(ARGV[1])
+local window = tonumber(ARGV[2])
+local limit = tonumber(ARGV[3])
+local member = ARGV[4]
+
+redis.call('ZREMRANGEBYSCORE', key, 0, now - window)
+local used = redis.call('ZCARD', key)
+
+if used >= limit then
+  local oldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')
+  local retry = window
+  if oldest[2] then
+    retry = (tonumber(oldest[2]) + window) - now
+  end
+  if retry < 1 then retry = 1 end
+  return {0, 0, retry}
+end
+
+redis.call('ZADD', key, now, member)
+redis.call('PEXPIRE', key, window)
+return {1, limit - used - 1, 0}
+`;
+
+/**
+ * A named limit, shared across instances when Redis is available.
+ *
+ * `check` is async only because of that; the in-process path answers in the
+ * same tick.
+ */
+export class RateLimiter {
+  private readonly local: SlidingWindowLimiter;
+  private redis: Redis | null = null;
+  private counter = 0;
+
+  constructor(
+    readonly name: string,
+    readonly limit: number,
+    readonly windowMs: number,
+    private readonly now: () => number = Date.now,
+  ) {
+    this.local = new SlidingWindowLimiter(limit, windowMs, now);
+  }
+
+  /** Points this limit at a Redis connection, or back at process memory. */
+  useRedis(redis: Redis | null): void {
+    this.redis = redis;
+  }
+
+  get sharedAcrossInstances(): boolean {
+    return this.redis !== null;
+  }
+
+  async check(key: string): Promise<RateDecision> {
+    if (!this.redis) return this.local.check(key);
+
+    const now = this.now();
+    // Unique per hit, so two hits in the same millisecond are both counted.
+    this.counter = (this.counter + 1) % Number.MAX_SAFE_INTEGER;
+    const member = `${now}-${this.counter}-${Math.random().toString(36).slice(2, 8)}`;
+
+    try {
+      const result = (await this.redis.eval(
+        WINDOW_SCRIPT,
+        1,
+        `krikbuzz:rate:${this.name}:${key}`,
+        String(now),
+        String(this.windowMs),
+        String(this.limit),
+        member,
+      )) as [number, number, number];
+
+      return {
+        allowed: Number(result[0]) === 1,
+        remaining: Number(result[1]),
+        retryAfterMs: Number(result[2]),
+      };
+    } catch (err) {
+      logger.warn('rate limit: redis unavailable, using the local window', {
+        limit: this.name,
+        error: (err as Error).message,
+      });
+      return this.local.check(key);
+    }
+  }
+
+  /** Clears the in-process window. Redis windows expire on their own. */
+  reset(key?: string): void {
+    this.local.reset(key);
+  }
+
+  sweep(): void {
+    this.local.sweep();
+  }
+}
+
 /** Chat: five messages per ten seconds per user. */
-export const chatLimiter = new SlidingWindowLimiter(5, 10_000);
+export const chatLimiter = new RateLimiter('chat', 5, 10_000);
 
 /** "Ask the match" is backed by a model, so it gets a tighter window. */
-export const askLimiter = new SlidingWindowLimiter(10, 60_000);
+export const askLimiter = new RateLimiter('ask', 10, 60_000);
 
 /** Crowd Pulse: ten taps per ten seconds per fan. */
-export const reactionLimiter = new SlidingWindowLimiter(10, 10_000);
+export const reactionLimiter = new RateLimiter('react', 10, 10_000);
+
+export const limiters = [chatLimiter, askLimiter, reactionLimiter];
+
+/** Moves every limit onto Redis when one is configured. Safe to call twice. */
+export async function initRateLimiters(): Promise<void> {
+  const redis = await getSharedRedis();
+  for (const limiter of limiters) limiter.useRedis(redis);
+  if (redis) logger.info('rate limits: shared across instances in redis');
+}
 
 const sweeper = setInterval(() => {
-  chatLimiter.sweep();
-  askLimiter.sweep();
-  reactionLimiter.sweep();
+  for (const limiter of limiters) limiter.sweep();
 }, 60_000);
 sweeper.unref?.();
