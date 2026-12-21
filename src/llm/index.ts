@@ -38,16 +38,21 @@ export async function completeOrFallback<T>(
   parse: (text: string) => T,
   fallback: () => T,
 ): Promise<SafeLlmOutcome<T>> {
+  const label = request.label ?? 'llm';
+
   if (!provider.isConfigured()) {
+    logger.debug('llm path', { label, path: 'fallback', reason: 'llm_not_configured' });
     return { value: fallback(), source: 'fallback', error: 'llm_not_configured' };
   }
 
   try {
     const result = await provider.complete({ timeoutMs: env.llmTimeoutMs, ...request });
-    return { value: parse(result.text), source: 'llm', latencyMs: result.latencyMs };
+    const value = parse(result.text);
+    logger.debug('llm path', { label, path: 'llm', latencyMs: result.latencyMs });
+    return { value, source: 'llm', latencyMs: result.latencyMs };
   } catch (err) {
     const message = err instanceof LlmUnavailableError ? err.message : (err as Error).message;
-    logger.warn('llm fallback', { reason: message });
+    logger.warn('llm fallback', { label, path: 'fallback', reason: message });
     return { value: fallback(), source: 'fallback', error: message };
   }
 }

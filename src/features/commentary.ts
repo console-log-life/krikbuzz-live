@@ -65,6 +65,7 @@ export async function generateCommentary(
       temperature: 0.7,
       maxTokens: 110,
       timeoutMs: env.llmTimeoutMs,
+      label: 'commentary',
     },
     (text) => {
       const line = text.trim().replace(/^["']|["']$/g, '').split('\n')[0] ?? '';

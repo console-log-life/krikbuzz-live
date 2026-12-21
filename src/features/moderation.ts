@@ -139,6 +139,7 @@ export async function moderateChat(text: string): Promise<ModerationVerdict> {
       json: true,
       temperature: 0,
       maxTokens: 80,
+      label: 'moderation',
     },
     (raw) => {
       const parsed = parseJsonObject<{ allowed?: unknown; reason?: unknown }>(raw);

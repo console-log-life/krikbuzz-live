@@ -11,6 +11,8 @@ export interface LlmRequest {
   temperature?: number;
   /** Hard ceiling for this call. The caller always has a fallback ready. */
   timeoutMs?: number;
+  /** Names the call in the logs, so which path was taken is always visible. */
+  label?: string;
 }
 
 export interface LlmResult {

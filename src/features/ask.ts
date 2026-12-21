@@ -66,6 +66,7 @@ async function chooseTool(question: string): Promise<Selection> {
       json: true,
       temperature: 0,
       maxTokens: 120,
+      label: 'ask_tool',
     },
     (raw) => {
       const parsed = parseJsonObject<{ tool?: unknown; args?: unknown }>(raw);
@@ -93,6 +94,7 @@ async function writeAnswer(question: string, tool: ToolResult): Promise<AskResul
       ],
       temperature: 0.2,
       maxTokens: 160,
+      label: 'ask_answer',
     },
     (text) => {
       const line = text.trim().replace(/^["']|["']$/g, '');

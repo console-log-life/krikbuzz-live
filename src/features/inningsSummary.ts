@@ -91,6 +91,7 @@ export async function summariseInnings(
       temperature: 0.5,
       maxTokens: 260,
       timeoutMs: 6_000,
+      label: 'innings_summary',
     },
     (raw) => {
       const parsed = parseJsonObject<{ highlights?: unknown }>(raw);

@@ -172,6 +172,7 @@ export async function writeRecap(facts: CatchupFacts): Promise<Recap> {
       temperature: 0.4,
       maxTokens: 120,
       timeoutMs: 2_000,
+      label: 'catchup_recap',
     },
     (text) => {
       const line = text.trim().replace(/^["']|["']$/g, '').replace(/\s+/g, ' ');
