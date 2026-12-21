@@ -1,4 +1,12 @@
-import { LANGUAGE_LABELS, type Ball, type CommentaryLine, type Lang } from '@/lib/types';
+import {
+  LANGUAGE_LABELS,
+  REACTIONS,
+  REACTION_LABELS,
+  type Ball,
+  type CommentaryLine,
+  type Lang,
+  type ReactionCounts,
+} from '@/lib/types';
 
 /** BCP-47 tags, so a screen reader reads each line with the right voice. */
 const SPEECH_TAGS: Record<Lang, string> = { en: 'en', hi: 'hi', hinglish: 'hi-Latn' };
@@ -33,12 +41,37 @@ export function describeBall(ball: Ball): string {
   return `Over ${over}: ${ball.runsBat} run${ball.runsBat === 1 ? '' : 's'}. ${ball.score.runs} for ${ball.score.wickets}.`;
 }
 
+/** The crowd's reactions to one ball, loudest first. Hidden when nobody tapped. */
+function BallReactions({ counts }: { counts: ReactionCounts | undefined }) {
+  if (!counts) return null;
+  const shown = REACTIONS.map((emoji) => ({ emoji, count: counts[emoji] ?? 0 }))
+    .filter((entry) => entry.count > 0)
+    .sort((a, b) => b.count - a.count);
+  if (shown.length === 0) return null;
+
+  return (
+    <ul className="mt-1 flex flex-wrap gap-1.5" aria-label="Crowd reactions to this ball">
+      {shown.map(({ emoji, count }) => (
+        <li
+          key={emoji}
+          className="rounded-full bg-white/5 px-1.5 text-xs tabular-nums text-white/60"
+        >
+          <span aria-hidden="true">{emoji}</span>
+          <span className="sr-only">{REACTION_LABELS[emoji]}</span> {count}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 interface Props {
   balls: Ball[];
   commentary: Record<number, CommentaryLine>;
   loading: boolean;
   lang?: Lang;
   commentaryLoading?: boolean;
+  /** The crowd's reactions, by ball seq. */
+  reactions?: Record<number, ReactionCounts>;
 }
 
 export function BallFeed({
@@ -47,6 +80,7 @@ export function BallFeed({
   loading,
   lang = 'en',
   commentaryLoading = false,
+  reactions = {},
 }: Props) {
   const feed = [...balls].reverse();
   const latest = balls[balls.length - 1];
@@ -93,6 +127,7 @@ export function BallFeed({
                 <p className="text-sm" lang={SPEECH_TAGS[commentary[ball.seq]?.lang ?? lang]}>
                   {commentary[ball.seq]?.text ?? describeBall(ball)}
                 </p>
+                <BallReactions counts={reactions[ball.seq]} />
               </div>
             </li>
           ))}

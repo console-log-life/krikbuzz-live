@@ -137,6 +137,31 @@ export interface DataUsage {
   savedPct: number;
 }
 
+/** The five reactions a fan may send, in the order they are shown. */
+export const REACTIONS = ['\u{1F525}', '\u{1F631}', '\u{1F44F}', '\u{1F602}', '\u{1F494}'] as const;
+
+export type Reaction = (typeof REACTIONS)[number];
+
+/** Read out instead of the emoji itself, which screen readers name poorly. */
+export const REACTION_LABELS: Record<Reaction, string> = {
+  '\u{1F525}': 'fire',
+  '\u{1F631}': 'stunned',
+  '\u{1F44F}': 'applause',
+  '\u{1F602}': 'laughing',
+  '\u{1F494}': 'heartbreak',
+};
+
+export type ReactionCounts = Partial<Record<Reaction, number>>;
+
+export interface PulseView {
+  seq: number;
+  counts: ReactionCounts;
+  top: { emoji: Reaction; count: number }[];
+  total: number;
+  /** 0-100: how loud the crowd is against the loudest this match has been. */
+  intensity: number;
+}
+
 export interface WinProbabilityPoint {
   seq: number;
   innings: number;

@@ -18,6 +18,7 @@ import { TurningPoints } from '@/components/TurningPoints';
 import { CatchupCard } from '@/components/CatchupCard';
 import { InstallAndAlerts } from '@/components/InstallAndAlerts';
 import { FeedSettings } from '@/components/FeedSettings';
+import { CrowdPulse } from '@/components/CrowdPulse';
 
 const MODES: DataMode[] = ['full', 'lite'];
 
@@ -110,6 +111,13 @@ export default function MatchCentrePage({ params }: { params: Promise<{ id: stri
             balls={feed.balls}
             innings={feed.state?.match.currentInnings ?? 1}
           />
+          <CrowdPulse
+            matchId={id}
+            pulse={feed.pulse}
+            latestBall={feed.balls[feed.balls.length - 1]}
+            loading={feed.loading}
+            onLocalPulse={feed.applyPulse}
+          />
           <CatchupCard
             recap={feed.recap}
             onDismiss={feed.dismissRecap}
@@ -127,6 +135,7 @@ export default function MatchCentrePage({ params }: { params: Promise<{ id: stri
             loading={feed.loading}
             lang={lang}
             commentaryLoading={feed.commentaryLoading}
+            reactions={feed.reactions}
           />
         </div>
 

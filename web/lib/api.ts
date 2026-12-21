@@ -11,6 +11,8 @@ import type {
   MatchSummary,
   Prediction,
   PublicUser,
+  PulseView,
+  Reaction,
 } from './types';
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
@@ -99,6 +101,18 @@ export const api = {
 
   turningPoints: (id: string) =>
     request<{ turningPoints: TurningPoint[] }>(`/api/matches/${id}/turning-points`),
+
+  pulse: (id: string, seq?: number) =>
+    request<{ pulse: PulseView }>(
+      `/api/matches/${id}/pulse${seq === undefined ? '' : `?seq=${seq}`}`,
+    ),
+
+  react: (id: string, token: string, seq: number, emoji: Reaction) =>
+    request<{ pulse: PulseView; yours: Reaction }>(`/api/matches/${id}/react`, {
+      method: 'POST',
+      token,
+      body: { seq, emoji },
+    }),
 
   leaderboard: (id: string) =>
     request<{ leaderboard: LeaderboardRow[] }>(`/api/matches/${id}/leaderboard`),

@@ -20,6 +20,8 @@ import type {
   LeaderboardRow,
   MatchState,
   CatchupRecap,
+  PulseView,
+  ReactionCounts,
   Score,
   TurningPoint,
   WinProbabilityPoint,
@@ -73,6 +75,10 @@ export interface MatchFeed {
   turningPointsError: string | null;
   refreshTurningPoints: () => void;
   dataUsage: DataUsage | null;
+  pulse: PulseView | null;
+  /** The crowd's reaction counts, by ball seq, as the pulse reports them. */
+  reactions: Record<number, ReactionCounts>;
+  applyPulse: (pulse: PulseView) => void;
   loading: boolean;
   error: string | null;
   reload: () => void;
@@ -108,6 +114,8 @@ export function useMatchFeed(matchId: string, options: MatchFeedOptions = {}): M
   const [turningPoints, setTurningPoints] = useState<TurningPoint[]>([]);
   const [turningPointsError, setTurningPointsError] = useState<string | null>(null);
   const [dataUsage, setDataUsage] = useState<DataUsage | null>(null);
+  const [pulse, setPulse] = useState<PulseView | null>(null);
+  const [reactions, setReactions] = useState<Record<number, ReactionCounts>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -123,6 +131,12 @@ export function useMatchFeed(matchId: string, options: MatchFeedOptions = {}): M
   const liteRef = useRef<LiteContext>({ matchId, roster: [], teams: ['', ''] });
 
   const reload = useCallback(() => setReloadKey((key) => key + 1), []);
+
+  /** Shows a fan their own tap at once, before the next aggregated pulse. */
+  const applyPulse = useCallback((next: PulseView) => {
+    setPulse((previous) => (previous && previous.seq > next.seq ? previous : next));
+    setReactions((previous) => ({ ...previous, [next.seq]: next.counts }));
+  }, []);
   const dismissRecap = useCallback(() => setRecap(null), []);
 
   const refreshTurningPoints = useCallback(() => {
@@ -167,8 +181,17 @@ export function useMatchFeed(matchId: string, options: MatchFeedOptions = {}): M
       api.leaderboard(matchId),
       api.winProbability(matchId, 0),
       api.turningPoints(matchId),
+      api.pulse(matchId),
     ])
-      .then(([stateResult, ballsResult, chatResult, boardResult, winResult, turningResult]) => {
+      .then(([
+        stateResult,
+        ballsResult,
+        chatResult,
+        boardResult,
+        winResult,
+        turningResult,
+        pulseResult,
+      ]) => {
         if (cancelled) return;
         const recent = ballsResult.balls.slice(-MAX_FEED);
         const highest = recent.length > 0 ? (recent[recent.length - 1] as Ball).seq : 0;
@@ -181,6 +204,10 @@ export function useMatchFeed(matchId: string, options: MatchFeedOptions = {}): M
         setLeaderboard(boardResult.leaderboard);
         setWinSeries(winResult.series.slice(-MAX_SERIES));
         setTurningPoints(turningResult.turningPoints);
+        setPulse(pulseResult.pulse);
+        if (pulseResult.pulse.seq > 0) {
+          setReactions({ [pulseResult.pulse.seq]: pulseResult.pulse.counts });
+        }
         setLoading(false);
       })
       .catch((err: Error) => {
@@ -306,6 +333,18 @@ export function useMatchFeed(matchId: string, options: MatchFeedOptions = {}): M
             });
             break;
           }
+          case 'pulse': {
+            const next: PulseView = {
+              seq: message['seq'] as number,
+              counts: (message['counts'] as ReactionCounts) ?? {},
+              top: [],
+              total: (message['total'] as number) ?? 0,
+              intensity: (message['intensity'] as number) ?? 0,
+            };
+            setPulse(next);
+            setReactions((previous) => ({ ...previous, [next.seq]: next.counts }));
+            break;
+          }
           case 'data_usage':
             setDataUsage({
               sent: message['sent'] as number,
@@ -393,6 +432,9 @@ export function useMatchFeed(matchId: string, options: MatchFeedOptions = {}): M
     turningPointsError,
     refreshTurningPoints,
     dataUsage,
+    pulse,
+    reactions,
+    applyPulse,
     loading,
     error,
     reload,
