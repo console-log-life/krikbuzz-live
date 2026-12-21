@@ -138,3 +138,28 @@ export interface TurningPoint {
   battingTeam: string;
   description: string;
 }
+
+export interface CatchupFacts {
+  fromSeq: number;
+  toSeq: number;
+  balls: number;
+  legalBalls: number;
+  runs: number;
+  wickets: number;
+  fours: number;
+  sixes: number;
+  extras: number;
+  dismissals: { playerOut: string; kind: string }[];
+  topScorer: { name: string; runs: number; balls: number } | null;
+  topBowler: { name: string; wickets: number } | null;
+  battingTeam: string;
+  scoreAfter: { runs: number; wickets: number; overs: string };
+  winProbabilityFrom: number | null;
+  winProbabilityTo: number | null;
+}
+
+export interface CatchupRecap {
+  text: string;
+  source: 'llm' | 'template';
+  facts: CatchupFacts | null;
+}

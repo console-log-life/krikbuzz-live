@@ -13,6 +13,7 @@ import { AdminControls } from '@/components/AdminControls';
 import { ConnectionStatus } from '@/components/ConnectionStatus';
 import { WinProbability } from '@/components/WinProbability';
 import { TurningPoints } from '@/components/TurningPoints';
+import { CatchupCard } from '@/components/CatchupCard';
 import { InstallAndAlerts } from '@/components/InstallAndAlerts';
 
 export default function MatchCentrePage({ params }: { params: Promise<{ id: string }> }) {
@@ -91,6 +92,17 @@ export default function MatchCentrePage({ params }: { params: Promise<{ id: stri
             matchId={id}
             balls={feed.balls}
             innings={feed.state?.match.currentInnings ?? 1}
+          />
+          <CatchupCard
+            recap={feed.recap}
+            onDismiss={feed.dismissRecap}
+            onJumpToLatest={() => {
+              const latest = feed.balls[feed.balls.length - 1];
+              if (!latest) return;
+              document
+                .getElementById(`ball-${latest.seq}`)
+                ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }}
           />
           <BallFeed balls={feed.balls} commentary={feed.commentary} loading={feed.loading} />
         </div>

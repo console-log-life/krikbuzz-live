@@ -1,5 +1,6 @@
 import type {
   Ball,
+  CatchupRecap,
   TurningPoint,
   WinProbabilityPoint,
   ChatMessage,
@@ -84,6 +85,9 @@ export const api = {
 
   commentary: (id: string, since = 0) =>
     request<{ commentary: CommentaryLine[] }>(`/api/matches/${id}/commentary?since=${since}`),
+
+  catchup: (id: string, since: number) =>
+    request<{ recap: CatchupRecap | null }>(`/api/matches/${id}/catchup?since=${since}`),
 
   winProbability: (id: string, since = 0) =>
     request<{ series: WinProbabilityPoint[] }>(

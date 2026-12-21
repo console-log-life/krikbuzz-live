@@ -8,6 +8,7 @@ import type {
   CommentaryLine,
   LeaderboardRow,
   MatchState,
+  CatchupRecap,
   Score,
   TurningPoint,
   WinProbabilityPoint,
@@ -45,6 +46,8 @@ export interface MatchFeed {
   lastSeq: number;
   overEnd: OverEnd | null;
   inningsSummary: InningsSummary | null;
+  recap: CatchupRecap | null;
+  dismissRecap: () => void;
   winSeries: WinProbabilityPoint[];
   winCurrent: WinProbabilityPoint | null;
   turningPoints: TurningPoint[];
@@ -73,6 +76,7 @@ export function useMatchFeed(matchId: string): MatchFeed {
   const [lastSeq, setLastSeq] = useState(0);
   const [overEnd, setOverEnd] = useState<OverEnd | null>(null);
   const [inningsSummary, setInningsSummary] = useState<InningsSummary | null>(null);
+  const [recap, setRecap] = useState<CatchupRecap | null>(null);
   const [winSeries, setWinSeries] = useState<WinProbabilityPoint[]>([]);
   const [turningPoints, setTurningPoints] = useState<TurningPoint[]>([]);
   const [turningPointsError, setTurningPointsError] = useState<string | null>(null);
@@ -87,6 +91,7 @@ export function useMatchFeed(matchId: string): MatchFeed {
   const closedRef = useRef(false);
 
   const reload = useCallback(() => setReloadKey((key) => key + 1), []);
+  const dismissRecap = useCallback(() => setRecap(null), []);
 
   const refreshTurningPoints = useCallback(() => {
     setTurningPointsError(null);
@@ -212,6 +217,13 @@ export function useMatchFeed(matchId: string): MatchFeed {
               [...previous, message['message'] as ChatMessage].slice(-MAX_CHAT),
             );
             break;
+          case 'catchup':
+            setRecap({
+              text: message['text'] as string,
+              source: message['source'] as 'llm' | 'template',
+              facts: (message['facts'] as CatchupRecap['facts']) ?? null,
+            });
+            break;
           case 'win_probability': {
             const point = message as unknown as WinProbabilityPoint;
             setWinSeries((previous) => {
@@ -287,6 +299,8 @@ export function useMatchFeed(matchId: string): MatchFeed {
     lastSeq,
     overEnd,
     inningsSummary,
+    recap,
+    dismissRecap,
     winSeries,
     winCurrent: winSeries.length > 0 ? (winSeries[winSeries.length - 1] as WinProbabilityPoint) : null,
     turningPoints,
