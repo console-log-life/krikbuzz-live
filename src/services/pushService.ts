@@ -82,7 +82,9 @@ export class PushService {
       return;
     }
     try {
-      const webPush = (await import('web-push')).default;
+      // web-push 4 is ESM with named exports and no default export, so the
+      // namespace object is what to call; `.default` here would be undefined.
+      const webPush = await import('web-push');
       webPush.setVapidDetails(env.vapidSubject, env.vapidPublicKey, env.vapidPrivateKey);
       this.sender = async (subscription, payload) => {
         const result = await webPush.sendNotification(
@@ -173,14 +175,15 @@ export class PushService {
           continue;
         }
         try {
-          await (this.sender as PushSender)(
+          const result = await (this.sender as PushSender)(
             {
               endpoint: subscription.endpoint,
               keys: { p256dh: subscription.keys.p256dh, auth: subscription.keys.auth },
             },
             payload,
           );
-          outcome.sent += 1;
+          if (isGone(Number(result?.statusCode ?? 200))) expired.push(subscription.endpoint);
+          else outcome.sent += 1;
         } catch (err) {
           const statusCode = Number((err as { statusCode?: number }).statusCode ?? 0);
           if (isGone(statusCode)) expired.push(subscription.endpoint);

@@ -8,6 +8,7 @@ import { TEST_MATCH_ID, seedMatch } from './helpers/match.js';
 import { PushSubscription } from '../src/models/pushSubscription.js';
 import { Ball, toBallPayload } from '../src/models/ball.js';
 import { pushService, type PushSender, type WebPushSubscription } from '../src/services/pushService.js';
+import { env } from '../src/config/env.js';
 import { Simulator } from '../src/sim/simulator.js';
 
 let app: Express;
@@ -281,5 +282,39 @@ describe('the ball path', () => {
     expect(slowest).toBeLessThan(500);
 
     release();
+  });
+});
+
+describe('arming the real library', () => {
+  it('turns itself on with VAPID keys and off without them', async () => {
+    // The only test that touches web-push itself. Generating keys and setting
+    // the VAPID details is local cryptography, so nothing leaves the machine,
+    // and it proves the module is imported the way the library exports it.
+    const webPush = await import('web-push');
+    const keys = webPush.generateVAPIDKeys();
+
+    // The env object is read-only by design; a test may bend that for a moment.
+    const settings = env as unknown as { vapidPublicKey: string; vapidPrivateKey: string };
+    const original = {
+      publicKey: settings.vapidPublicKey,
+      privateKey: settings.vapidPrivateKey,
+    };
+    try {
+      settings.vapidPublicKey = '';
+      settings.vapidPrivateKey = '';
+      await pushService.init();
+      expect(pushService.isConfigured).toBe(false);
+      expect(pushService.status.reason).toContain('VAPID');
+
+      settings.vapidPublicKey = keys.publicKey;
+      settings.vapidPrivateKey = keys.privateKey;
+      await pushService.init();
+      expect(pushService.isConfigured).toBe(true);
+      expect(pushService.status.publicKey).toBe(keys.publicKey);
+    } finally {
+      settings.vapidPublicKey = original.publicKey;
+      settings.vapidPrivateKey = original.privateKey;
+      pushService.setSender(null);
+    }
   });
 });
