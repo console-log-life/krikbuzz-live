@@ -1,6 +1,6 @@
 import { env } from '../config/env.js';
 import { logger } from '../util/logger.js';
-import { Ball, toBallPayload } from '../models/ball.js';
+import { Ball, toBallPayload, type BallPayload } from '../models/ball.js';
 import { Match } from '../models/match.js';
 import { Prediction } from '../models/prediction.js';
 import { nextSeq } from '../models/counter.js';
@@ -8,6 +8,7 @@ import { BOWLER_CREDITED_WICKETS, snapshot, type BallInput } from '../core/score
 import { bucketForRuns } from '../core/predictions.js';
 import { eventBus } from '../bus/eventBus.js';
 import { enqueueCommentary } from '../features/commentary.js';
+import { readingForBall, storeReading } from '../services/winProbabilityService.js';
 import { summariseInnings } from '../features/inningsSummary.js';
 import { scoreOver } from '../services/predictionService.js';
 import { AWAY_TEAM, HOME_TEAM, type TeamSeed } from './teams.js';
@@ -213,6 +214,7 @@ export class Simulator {
     // it so nothing slow ever sits between a ball and the people watching.
     eventBus.publishBall({ type: 'ball', seq, matchId: this.matchId, ball: payload });
     enqueueCommentary(payload);
+    this.publishWinProbability(payload, result.runtime.state.legalBalls);
 
     if (result.overComplete) {
       void this.finishOver(ball.innings, ball.over);
@@ -223,6 +225,35 @@ export class Simulator {
     }
 
     return seq;
+  }
+
+  /**
+   * Works out the chance each side now has and sends it as its own message. The
+   * calculation is a table lookup and a logistic, so it costs nothing; the write
+   * to the database is not awaited.
+   */
+  private publishWinProbability(payload: BallPayload, legalBalls: number): void {
+    try {
+      const reading = readingForBall(payload, {
+        target: this.runtime.target,
+        oversPerInnings: this.oversPerInnings,
+        legalBalls,
+      });
+      eventBus.publishEvent(this.matchId, {
+        type: 'win_probability',
+        seq: reading.seq,
+        matchId: this.matchId,
+        battingTeamPct: reading.battingTeamPct,
+        bowlingTeamPct: reading.bowlingTeamPct,
+        innings: reading.innings,
+        over: reading.over,
+        ballInOver: reading.ballInOver,
+        battingTeam: reading.battingTeam,
+      });
+      void storeReading(reading);
+    } catch (err) {
+      logger.warn('win probability failed', { seq: payload.seq, error: (err as Error).message });
+    }
   }
 
   /** Scores the over's predictions and pushes the new leaderboard. */

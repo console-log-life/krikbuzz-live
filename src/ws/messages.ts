@@ -2,9 +2,11 @@ import type { BallPayload } from '../models/ball.js';
 import type { LeaderboardRow } from '../core/predictions.js';
 
 /**
- * Only "ball" messages carry `seq`. A client advances its feed position from
- * that field alone, so every other message type references a ball through
- * `ballSeq` instead and can never be mistaken for feed progress.
+ * A client advances its feed position from the `seq` of a "ball" message and
+ * nothing else. Other message types that describe a particular delivery carry its
+ * number too, for reference: "commentary" as `ballSeq`, "win_probability" as
+ * `seq`. Neither is feed progress, and the client only ever moves its high-water
+ * mark on a "ball".
  */
 export interface BallMessage {
   type: 'ball';
@@ -21,6 +23,22 @@ export interface CommentaryMessage {
   ballSeq: number;
   text: string;
   source: 'llm' | 'template';
+}
+
+/**
+ * The chance each side wins, after the ball with this `seq`. This is a reading
+ * about a delivery, not a position in the feed.
+ */
+export interface WinProbabilityMessage {
+  type: 'win_probability';
+  seq: number;
+  matchId: string;
+  battingTeamPct: number;
+  bowlingTeamPct: number;
+  innings: number;
+  over: number;
+  ballInOver: number;
+  battingTeam: string;
 }
 
 export interface ChatMessageEvent {
@@ -80,6 +98,7 @@ export interface ErrorMessage {
 export type ServerMessage =
   | BallMessage
   | CommentaryMessage
+  | WinProbabilityMessage
   | ChatMessageEvent
   | LeaderboardMessage
   | OverEndMessage

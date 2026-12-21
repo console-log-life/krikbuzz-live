@@ -13,6 +13,7 @@ import {
 } from '../services/predictionService.js';
 import { listChatMessages, postChatMessage, MAX_CHAT_LENGTH } from '../services/chatService.js';
 import { askMatch } from '../features/ask.js';
+import { turningPoints, winProbabilitySeries } from '../services/winProbabilityService.js';
 import { askLimiter } from '../services/rateLimiter.js';
 import { simulator } from '../sim/simulator.js';
 import { BUCKETS } from '../core/predictions.js';
@@ -163,6 +164,26 @@ matchesRouter.get(
     res.json({
       commentary: docs.map((doc) => ({ ballSeq: doc.ballSeq, text: doc.text, source: doc.source })),
     });
+  }),
+);
+
+matchesRouter.get(
+  '/matches/:id/win-probability',
+  asyncHandler(async (req, res) => {
+    const { id } = idParam.parse(req.params);
+    const since = Math.max(0, Number(req.query['since'] ?? 0) || 0);
+    const series = await winProbabilitySeries(id, { since });
+    res.json({ series });
+  }),
+);
+
+matchesRouter.get(
+  '/matches/:id/turning-points',
+  asyncHandler(async (req, res) => {
+    const { id } = idParam.parse(req.params);
+    const countRaw = Number(req.query['count'] ?? 3);
+    const count = Number.isFinite(countRaw) ? Math.min(Math.max(countRaw, 1), 10) : 3;
+    res.json({ turningPoints: await turningPoints(id, count) });
   }),
 );
 
