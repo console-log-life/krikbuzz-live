@@ -1,5 +1,6 @@
 import type { BallPayload } from '../models/ball.js';
 import type { LeaderboardRow } from '../core/predictions.js';
+import type { Lang } from '../features/commentaryTemplates.js';
 
 /**
  * A client advances its feed position from the `seq` of a "ball" message and
@@ -23,6 +24,22 @@ export interface CommentaryMessage {
   ballSeq: number;
   text: string;
   source: 'llm' | 'template';
+  /** The language of this line. Fans only receive the one they picked. */
+  lang: Lang;
+  /** A wicket or a boundary: the lines a Data Saver client still receives. */
+  notable: boolean;
+}
+
+/**
+ * Sent to a Data Saver client so it can show how much the mode has saved.
+ * `full` is what the same messages would have cost in the normal format.
+ */
+export interface DataUsageMessage {
+  type: 'data_usage';
+  matchId: string;
+  sent: number;
+  full: number;
+  savedPct: number;
 }
 
 /**
@@ -91,6 +108,10 @@ export interface HelloMessage {
   matchId: string;
   since: number;
   instanceId: string;
+  lang?: Lang;
+  mode?: 'full' | 'lite';
+  /** Squad names, home then away, sent only to a Data Saver client. */
+  roster?: string[];
 }
 
 export interface SyncedMessage {
@@ -114,6 +135,7 @@ export type ServerMessage =
   | CommentaryMessage
   | WinProbabilityMessage
   | CatchupMessage
+  | DataUsageMessage
   | ChatMessageEvent
   | LeaderboardMessage
   | OverEndMessage

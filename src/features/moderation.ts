@@ -9,8 +9,8 @@ export interface ModerationVerdict {
 /**
  * Local backstop used whenever the model cannot be reached.
  *
- * The text is normalised first — letter swaps such as @ for a or 3 for e are
- * undone, repeated letters are collapsed and punctuation is dropped — so "g@@ndu"
+ * The text is normalised first â€” letter swaps such as @ for a or 3 for e are
+ * undone, repeated letters are collapsed and punctuation is dropped â€” so "g@@ndu"
  * and "ch**utiyaa" both reduce to the same word before the list is applied. The
  * list covers English as well as the Hindi and Hinglish abuse that shows up most
  * in a cricket chat.

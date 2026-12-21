@@ -1,8 +1,15 @@
 import type { WebSocket } from 'ws';
 import { logger } from '../util/logger.js';
-import type { BallMessage, ServerMessage } from './messages.js';
+import type { Lang } from '../features/commentaryTemplates.js';
+import type { BallMessage, CommentaryMessage, ServerMessage } from './messages.js';
+import { toLite, type PlayerRef } from './lite.js';
+import { rosterLookup } from './roster.js';
 
 export type ClientState = 'catching_up' | 'live';
+export type ClientMode = 'full' | 'lite';
+
+/** Chat and leaderboard updates are coalesced this far apart in Data Saver mode. */
+export const LITE_THROTTLE_MS = 5_000;
 
 export interface HubClient {
   id: string;
@@ -15,9 +22,27 @@ export interface HubClient {
   buffer: BallMessage[];
   isAlive: boolean;
   connectedAt: number;
+  /** The language this fan reads commentary in. */
+  lang: Lang;
+  /** 'lite' sends the compact payload; 'full' is the normal format. */
+  mode: ClientMode;
+  /** Bytes actually written to this socket. */
+  bytesSent: number;
+  /** What the same messages would have cost in the normal format. */
+  bytesFull: number;
+  /** Last time a throttled message type was allowed through, in lite mode. */
+  throttledAt: Record<string, number>;
+}
+
+export interface RegisterOptions {
+  lang?: Lang;
+  mode?: ClientMode;
 }
 
 let clientCounter = 0;
+
+/** Message types a Data Saver client receives at most once every few seconds. */
+const THROTTLED_TYPES = new Set(['chat', 'leaderboard']);
 
 /**
  * One in-process registry of sockets per match.
@@ -27,11 +52,19 @@ let clientCounter = 0;
  * replay has been written, the buffer is flushed (skipping anything already
  * sent) and the socket goes live. `lastSentSeq` makes every send idempotent, so
  * a ball is never delivered twice or out of order.
+ *
+ * A ball is serialised once per output format, not once per socket, so adding
+ * Data Saver mode costs at most one extra `JSON.stringify` for a whole match.
  */
 export class Hub {
   private readonly rooms = new Map<string, Set<HubClient>>();
 
-  register(socket: WebSocket, matchId: string, since: number): HubClient {
+  register(
+    socket: WebSocket,
+    matchId: string,
+    since: number,
+    options: RegisterOptions = {},
+  ): HubClient {
     const client: HubClient = {
       id: `c${++clientCounter}`,
       socket,
@@ -41,6 +74,11 @@ export class Hub {
       buffer: [],
       isAlive: true,
       connectedAt: Date.now(),
+      lang: options.lang ?? 'en',
+      mode: options.mode ?? 'full',
+      bytesSent: 0,
+      bytesFull: 0,
+      throttledAt: {},
     };
     let room = this.rooms.get(matchId);
     if (!room) {
@@ -76,6 +114,13 @@ export class Hub {
     return [...this.rooms.keys()];
   }
 
+  /** The languages connected fans of this match are actually reading. */
+  activeLanguages(matchId: string): Lang[] {
+    const languages = new Set<Lang>();
+    for (const client of this.rooms.get(matchId) ?? []) languages.add(client.lang);
+    return [...languages];
+  }
+
   /**
    * Sends one ball to every socket watching the match. Sockets still catching up
    * buffer it; live sockets receive it immediately, at most once.
@@ -83,14 +128,25 @@ export class Hub {
   broadcastBall(message: BallMessage): number {
     const room = this.rooms.get(message.matchId);
     if (!room) return 0;
+
+    let fullJson: string | null = null;
+    let liteJson: string | null = null;
     let delivered = 0;
+
     for (const client of room) {
       if (client.state === 'catching_up') {
         client.buffer.push(message);
         continue;
       }
       if (message.seq <= client.lastSentSeq) continue;
-      if (this.send(client, message)) {
+
+      fullJson ??= JSON.stringify(message);
+      if (client.mode === 'lite') {
+        liteJson ??= JSON.stringify(toLite(message, rosterLookup(message.matchId)));
+      }
+      const json = client.mode === 'lite' ? (liteJson as string) : fullJson;
+
+      if (this.write(client, json, fullJson)) {
         client.lastSentSeq = message.seq;
         delivered += 1;
       }
@@ -102,11 +158,69 @@ export class Hub {
   broadcastEvent(matchId: string, message: ServerMessage): number {
     const room = this.rooms.get(matchId);
     if (!room) return 0;
+
+    let fullJson: string | null = null;
+    let liteJson: string | null | undefined;
     let delivered = 0;
+
     for (const client of room) {
-      if (this.send(client, message)) delivered += 1;
+      fullJson ??= JSON.stringify(message);
+
+      if (client.mode === 'lite') {
+        if (!this.allowThrottled(client, message.type)) continue;
+        if (liteJson === undefined) {
+          const lite = toLite(message, rosterLookup(matchId));
+          liteJson = lite === null ? null : JSON.stringify(lite);
+        }
+        if (liteJson === null) continue;
+        if (this.write(client, liteJson, fullJson)) delivered += 1;
+        continue;
+      }
+
+      if (this.write(client, fullJson, fullJson)) delivered += 1;
     }
     return delivered;
+  }
+
+  /**
+   * Commentary goes only to the fans reading that language. Lines are produced
+   * per language, never per fan, so this is only about who receives them.
+   */
+  broadcastCommentary(message: CommentaryMessage): number {
+    const room = this.rooms.get(message.matchId);
+    if (!room) return 0;
+
+    let fullJson: string | null = null;
+    let liteJson: string | null | undefined;
+    let delivered = 0;
+
+    for (const client of room) {
+      if (client.lang !== message.lang) continue;
+      fullJson ??= JSON.stringify(message);
+
+      if (client.mode === 'lite') {
+        if (liteJson === undefined) {
+          const lite = toLite(message, rosterLookup(message.matchId));
+          liteJson = lite === null ? null : JSON.stringify(lite);
+        }
+        if (liteJson === null) continue;
+        if (this.write(client, liteJson, fullJson)) delivered += 1;
+        continue;
+      }
+
+      if (this.write(client, fullJson, fullJson)) delivered += 1;
+    }
+    return delivered;
+  }
+
+  /** True when a throttled type may go out to this Data Saver client now. */
+  private allowThrottled(client: HubClient, type: string): boolean {
+    if (!THROTTLED_TYPES.has(type)) return true;
+    const now = Date.now();
+    const last = client.throttledAt[type] ?? 0;
+    if (now - last < LITE_THROTTLE_MS) return false;
+    client.throttledAt[type] = now;
+    return true;
   }
 
   /**
@@ -115,14 +229,7 @@ export class Hub {
    * so no ball can slip through the gap between them.
    */
   goLive(client: HubClient, replayed: readonly BallMessage[]): { sent: number } {
-    let sent = 0;
-    for (const message of replayed) {
-      if (message.seq <= client.lastSentSeq) continue;
-      if (this.send(client, { ...message, replay: true })) {
-        client.lastSentSeq = message.seq;
-        sent += 1;
-      }
-    }
+    let sent = this.sendReplayChunk(client, replayed);
 
     const buffered = client.buffer.sort((a, b) => a.seq - b.seq);
     client.buffer = [];
@@ -151,17 +258,38 @@ export class Hub {
     return sent;
   }
 
+  /** Sends one message to one socket, in whichever format that socket asked for. */
   send(client: HubClient, message: ServerMessage): boolean {
+    const fullJson = JSON.stringify(message);
+    if (client.mode !== 'lite') return this.write(client, fullJson, fullJson);
+
+    const lite = toLite(message, rosterLookup(client.matchId));
+    if (lite === null) return false;
+    return this.write(client, JSON.stringify(lite), fullJson);
+  }
+
+  private write(client: HubClient, json: string, fullJson: string): boolean {
     // 1 === WebSocket.OPEN. Compared numerically so the hub stays testable
     // against a plain fake socket.
     if (client.socket.readyState !== 1) return false;
     try {
-      client.socket.send(JSON.stringify(message));
+      client.socket.send(json);
+      client.bytesSent += Buffer.byteLength(json);
+      client.bytesFull += Buffer.byteLength(fullJson);
       return true;
     } catch (err) {
       logger.warn('socket send failed', { clientId: client.id, error: (err as Error).message });
       return false;
     }
+  }
+
+  /** What this socket has used, and what the normal format would have cost. */
+  usage(client: HubClient): { sent: number; full: number; savedPct: number } {
+    const savedPct =
+      client.bytesFull > 0
+        ? Math.round(((client.bytesFull - client.bytesSent) / client.bytesFull) * 1000) / 10
+        : 0;
+    return { sent: client.bytesSent, full: client.bytesFull, savedPct };
   }
 
   closeAll(): void {
@@ -179,3 +307,4 @@ export class Hub {
 }
 
 export const hub = new Hub();
+export type { PlayerRef };

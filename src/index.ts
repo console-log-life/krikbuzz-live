@@ -3,6 +3,7 @@ import { env } from './config/env.js';
 import { logger } from './util/logger.js';
 import { createApp } from './app.js';
 import { connectMongo, disconnectMongo } from './db/mongo.js';
+import { runMigrations } from './db/migrations.js';
 import { seedAdmin } from './services/authService.js';
 import { attachWebSocketServer } from './ws/server.js';
 import { hub } from './ws/hub.js';
@@ -12,6 +13,7 @@ import { simulator } from './sim/simulator.js';
 
 async function main(): Promise<void> {
   await connectMongo();
+  await runMigrations();
   await seedAdmin();
   await eventBus.init();
 

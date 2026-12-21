@@ -13,6 +13,7 @@ import {
 } from '../services/predictionService.js';
 import { listChatMessages, postChatMessage, MAX_CHAT_LENGTH } from '../services/chatService.js';
 import { askMatch } from '../features/ask.js';
+import { isLang } from '../features/commentaryTemplates.js';
 import { turningPoints, winProbabilitySeries } from '../services/winProbabilityService.js';
 import { recapSince } from '../services/catchupService.js';
 import { askLimiter } from '../services/rateLimiter.js';
@@ -158,12 +159,22 @@ matchesRouter.get(
   asyncHandler(async (req, res) => {
     const { id } = idParam.parse(req.params);
     const since = Math.max(0, Number(req.query['since'] ?? 0) || 0);
-    const docs = await Commentary.find({ matchId: id, ballSeq: { $gt: since } })
+    // `lang` is optional and defaults to English, so the old call still works.
+    const langRaw = req.query['lang'];
+    const lang = isLang(langRaw) ? langRaw : 'en';
+
+    const docs = await Commentary.find({ matchId: id, lang, ballSeq: { $gt: since } })
       .sort({ ballSeq: 1 })
       .limit(200)
       .lean();
     res.json({
-      commentary: docs.map((doc) => ({ ballSeq: doc.ballSeq, text: doc.text, source: doc.source })),
+      lang,
+      commentary: docs.map((doc) => ({
+        ballSeq: doc.ballSeq,
+        text: doc.text,
+        source: doc.source,
+        lang: doc.lang ?? 'en',
+      })),
     });
   }),
 );

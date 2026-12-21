@@ -92,6 +92,11 @@ class EventBus {
       hub.broadcastBall(payload);
       return;
     }
+    if (payload.type === 'commentary') {
+      // Each fan only receives the language they chose.
+      hub.broadcastCommentary(payload);
+      return;
+    }
     hub.broadcastEvent(matchId, payload);
   }
 

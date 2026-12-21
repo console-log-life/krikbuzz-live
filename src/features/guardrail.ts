@@ -9,6 +9,14 @@
 
 const NUMBER_PATTERN = /-?\d+(?:\.\d+)?/g;
 
+/**
+ * Devanagari digits map onto the same values as ASCII ones, so a Hindi line is
+ * checked by exactly the same rule as an English one.
+ */
+export function normaliseDigits(text: string): string {
+  return text.replace(/[\u0966-\u096f]/g, (char) => String(char.charCodeAt(0) - 0x0966));
+}
+
 /** Every number in a value, including numbers inside strings such as "12.3". */
 export function collectNumbers(value: unknown, into: Set<number> = new Set()): Set<number> {
   if (typeof value === 'number') {
@@ -16,12 +24,13 @@ export function collectNumbers(value: unknown, into: Set<number> = new Set()): S
     return into;
   }
   if (typeof value === 'string') {
-    for (const token of value.match(NUMBER_PATTERN) ?? []) {
+    const text = normaliseDigits(value);
+    for (const token of text.match(NUMBER_PATTERN) ?? []) {
       const parsed = Number(token);
       if (Number.isFinite(parsed)) into.add(parsed);
     }
     // "12.3" overs also means 12 overs and 3 balls, both of which an answer may cite.
-    for (const part of value.split(/[^0-9]+/)) {
+    for (const part of text.split(/[^0-9]+/)) {
       if (part === '') continue;
       const parsed = Number(part);
       if (Number.isFinite(parsed)) into.add(parsed);
@@ -40,7 +49,7 @@ export function collectNumbers(value: unknown, into: Set<number> = new Set()): S
 }
 
 export function extractNumbers(text: string): number[] {
-  return (text.match(NUMBER_PATTERN) ?? [])
+  return (normaliseDigits(text).match(NUMBER_PATTERN) ?? [])
     .map((token) => Number(token))
     .filter((value) => Number.isFinite(value));
 }

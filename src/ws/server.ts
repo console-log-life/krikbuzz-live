@@ -5,7 +5,9 @@ import { logger } from '../util/logger.js';
 import { REPLAY_BATCH, ballsSince } from '../services/ballService.js';
 import { RECAP_BALL_LIMIT, recapForBalls } from '../services/catchupService.js';
 import { MIN_RECAP_BALLS } from '../features/catchup.js';
-import { hub, type HubClient } from './hub.js';
+import { hub, type ClientMode, type HubClient } from './hub.js';
+import { getRoster, loadRoster } from './roster.js';
+import { isLang, type Lang } from '../features/commentaryTemplates.js';
 import type { BallMessage } from './messages.js';
 import type { BallPayload } from '../models/ball.js';
 
@@ -13,12 +15,26 @@ const HEARTBEAT_MS = 15_000;
 /** Safety valve: a client asking for everything from scratch is still bounded. */
 const MAX_REPLAY_BALLS = 5_000;
 
-function parseQuery(url: string | undefined): { matchId: string; since: number } {
+interface SocketQuery {
+  matchId: string;
+  since: number;
+  lang: Lang;
+  mode: ClientMode;
+}
+
+/**
+ * `lang` and `mode` are optional and default to the behaviour the feed has always
+ * had, so a client that knows nothing about them is unaffected.
+ */
+function parseQuery(url: string | undefined): SocketQuery {
   const parsed = new URL(url ?? '/ws', 'http://localhost');
   const matchId = parsed.searchParams.get('matchId') ?? env.demoMatchId;
   const sinceRaw = Number(parsed.searchParams.get('since') ?? '0');
   const since = Number.isFinite(sinceRaw) && sinceRaw > 0 ? Math.floor(sinceRaw) : 0;
-  return { matchId, since };
+  const langRaw = parsed.searchParams.get('lang');
+  const lang: Lang = isLang(langRaw) ? langRaw : 'en';
+  const mode: ClientMode = parsed.searchParams.get('mode') === 'lite' ? 'lite' : 'full';
+  return { matchId, since, lang, mode };
 }
 
 function ballMessage(matchId: string, ball: BallMessage['ball']): BallMessage {
@@ -78,7 +94,7 @@ async function catchUp(client: HubClient): Promise<{ replayed: number; missed: B
 }
 
 /**
- * "Kya chhoota?" — a short recap for a fan who missed a stretch of the match.
+ * "Kya chhoota?" â€” a short recap for a fan who missed a stretch of the match.
  *
  * Built only after the replay and the buffered live balls have been written and
  * the socket is live, so it can never sit between a ball and the fan. It goes to
@@ -107,10 +123,27 @@ export function attachWebSocketServer(server: HttpServer): WebSocketServer {
   const wss = new WebSocketServer({ server, path: '/ws' });
 
   wss.on('connection', (socket: WebSocket, request) => {
-    const { matchId, since } = parseQuery(request.url);
-    const client = hub.register(socket, matchId, since);
+    const { matchId, since, lang, mode } = parseQuery(request.url);
+    const client = hub.register(socket, matchId, since, { lang, mode });
 
-    hub.send(client, { type: 'hello', matchId, since, instanceId: env.instanceId });
+    // A Data Saver client is sent the squad list once, so later messages can
+    // refer to a player by position instead of by name.
+    const greet = (): void => {
+      hub.send(client, {
+        type: 'hello',
+        matchId,
+        since,
+        instanceId: env.instanceId,
+        lang,
+        mode,
+        ...(mode === 'lite' ? { roster: getRoster(matchId) } : {}),
+      });
+    };
+    if (mode === 'lite' && getRoster(matchId).length === 0) {
+      void loadRoster(matchId).then(greet).catch(greet);
+    } else {
+      greet();
+    }
 
     socket.on('pong', () => {
       client.isAlive = true;
@@ -157,6 +190,11 @@ export function attachWebSocketServer(server: HttpServer): WebSocketServer {
   const heartbeat = setInterval(() => {
     for (const matchId of hub.matches()) {
       for (const client of hub.clients(matchId)) {
+        // Data Saver clients also get their running total here, about 60 bytes.
+        if (client.mode === 'lite' && client.isAlive && client.state === 'live') {
+          const usage = hub.usage(client);
+          hub.send(client, { type: 'data_usage', matchId, ...usage });
+        }
         if (!client.isAlive) {
           hub.unregister(client);
           client.socket.terminate();

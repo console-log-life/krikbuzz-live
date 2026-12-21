@@ -16,6 +16,7 @@ let simulator: Simulator;
 interface Received {
   type: string;
   seq?: number;
+  ballSeq?: number;
 }
 
 /** A test client that records every ball it is sent, in arrival order. */
@@ -191,18 +192,38 @@ describe('WebSocket feed', () => {
     await Promise.all(clients.map((client) => client.close()));
   });
 
-  it('keeps the ball seq on ball messages only', async () => {
+  it('advances the feed position on ball messages only', async () => {
     const client = new TestClient(0);
     await client.open();
     await client.waitFor('synced');
-    await bowl(1);
-    await client.waitForBalls(1);
+    await bowl(3);
+    await client.waitForBalls(3);
+    // Long enough for the readings and commentary that follow a ball to arrive.
+    await new Promise((resolve) => setTimeout(resolve, 400));
 
+    // Messages that do not describe one delivery never carry a seq at all, so a
+    // client cannot mistake any of them for progress through the feed.
+    const positionless = ['hello', 'synced', 'chat', 'leaderboard', 'over_end', 'innings_summary', 'catchup', 'data_usage'];
     for (const message of client.messages) {
-      if (message.type !== 'ball') {
+      if (positionless.includes(message.type)) {
         expect(message.seq).toBeUndefined();
       }
     }
+
+    // A win probability reading refers to a ball that has already been delivered,
+    // so it can only ever look backwards.
+    const readings = client.messages.filter((message) => message.type === 'win_probability');
+    expect(readings.length).toBeGreaterThan(0);
+    for (const reading of readings) {
+      expect(typeof reading.seq).toBe('number');
+      expect(client.balls).toContain(reading.seq as number);
+    }
+
+    // Commentary points at its ball through ballSeq, not seq.
+    for (const message of client.messages) {
+      if (message.type === 'commentary') expect(message.seq).toBeUndefined();
+    }
+
     await client.close();
   });
 });

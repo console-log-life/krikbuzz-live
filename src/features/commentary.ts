@@ -4,33 +4,22 @@ import { Commentary } from '../models/commentary.js';
 import type { BallPayload } from '../models/ball.js';
 import { completeOrFallback } from '../llm/index.js';
 import { eventBus } from '../bus/eventBus.js';
+import { hub } from '../ws/hub.js';
+import { checkNumbers } from './guardrail.js';
+import {
+  LANGUAGE_INSTRUCTIONS,
+  templateLineFor,
+  type Lang,
+} from './commentaryTemplates.js';
+
+export { LANGUAGES, LANGUAGE_LABELS, isLang, templateLineFor, type Lang } from './commentaryTemplates.js';
 
 /**
- * A line of commentary built only from the ball itself. This is what fans see
- * when the model is slow, missing or wrong, so it has to read well on its own.
+ * The English template line for a ball. Kept as its own export because it is the
+ * default the whole feed falls back to.
  */
 export function templateLine(ball: BallPayload): string {
-  const over = `${ball.over}.${ball.ballInOver}`;
-  const head = `${over} ${ball.bowler} to ${ball.batter},`;
-  const score = `${ball.score.runs}/${ball.score.wickets} after ${ball.score.overs}`;
-
-  if (ball.wicket) {
-    return `${head} OUT! ${ball.wicket.playerOut} ${ball.wicket.kind.replace(/-/g, ' ')}. ${score}.`;
-  }
-  if (ball.extras.type === 'wide') {
-    return `${head} wide, ${ball.extras.runs} to the total. ${score}.`;
-  }
-  if (ball.extras.type === 'no-ball') {
-    const off = ball.runsBat > 0 ? ` and ${ball.runsBat} off the bat` : '';
-    return `${head} no-ball${off}. ${score}.`;
-  }
-  if (ball.extras.type === 'bye' || ball.extras.type === 'leg-bye') {
-    return `${head} ${ball.extras.runs} ${ball.extras.type}${ball.extras.runs > 1 ? 's' : ''}. ${score}.`;
-  }
-  if (ball.runsBat === 6) return `${head} SIX! That is out of the ground. ${score}.`;
-  if (ball.runsBat === 4) return `${head} FOUR, beautifully timed. ${score}.`;
-  if (ball.runsBat === 0) return `${head} no run. ${score}.`;
-  return `${head} ${ball.runsBat} run${ball.runsBat > 1 ? 's' : ''}. ${score}.`;
+  return templateLineFor(ball, 'en');
 }
 
 const SYSTEM_PROMPT = [
@@ -40,8 +29,9 @@ const SYSTEM_PROMPT = [
   'Reply with one sentence, at most 25 words, no quotes, no emoji.',
 ].join(' ');
 
-function ballFacts(ball: BallPayload): string {
-  return JSON.stringify({
+/** Exactly what the model is allowed to know about the ball. */
+export function ballFacts(ball: BallPayload): Record<string, unknown> {
+  return {
     over: `${ball.over}.${ball.ballInOver}`,
     bowler: ball.bowler,
     batter: ball.batter,
@@ -51,21 +41,29 @@ function ballFacts(ball: BallPayload): string {
     legalDelivery: ball.isLegal,
     scoreAfterBall: ball.score,
     battingTeam: ball.battingTeam,
-  });
+  };
+}
+
+/** A ball worth a line even on a metered connection: a wicket or a boundary. */
+export function isNotable(ball: BallPayload): boolean {
+  return Boolean(ball.wicket) || ball.runsBat === 4 || ball.runsBat === 6;
 }
 
 export async function generateCommentary(
   ball: BallPayload,
+  lang: Lang = 'en',
 ): Promise<{ text: string; source: 'llm' | 'template' }> {
-  const fallback = () => templateLine(ball);
+  const facts = ballFacts(ball);
+  const fallback = () => templateLineFor(ball, lang);
+
   const outcome = await completeOrFallback(
     {
       messages: [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: ballFacts(ball) },
+        { role: 'system', content: `${SYSTEM_PROMPT} ${LANGUAGE_INSTRUCTIONS[lang]}` },
+        { role: 'user', content: JSON.stringify(facts) },
       ],
       temperature: 0.7,
-      maxTokens: 70,
+      maxTokens: 110,
       timeoutMs: env.llmTimeoutMs,
     },
     (text) => {
@@ -75,13 +73,33 @@ export async function generateCommentary(
     },
     fallback,
   );
-  return { text: outcome.value, source: outcome.source === 'llm' ? 'llm' : 'template' };
+
+  if (outcome.source !== 'llm') return { text: fallback(), source: 'template' };
+
+  // The same guardrail the Ask feature uses: a number that is not in the ball's
+  // own data cannot appear in the line.
+  const check = checkNumbers(outcome.value, facts);
+  if (!check.ok) {
+    logger.warn('commentary rejected by the guardrail', {
+      seq: ball.seq,
+      lang,
+      unsupported: check.unsupported,
+    });
+    return { text: fallback(), source: 'template' };
+  }
+
+  return { text: outcome.value, source: 'llm' };
 }
 
 /**
  * A single-file queue that runs after the ball has already gone out. The
  * simulator calls `enqueueCommentary` and returns immediately, so a slow model
  * can never delay the feed; at worst a line arrives a moment after its ball.
+ *
+ * One line is produced per ball per language in use — never per fan. English is
+ * always produced because it is the stored history and the default for any client
+ * that does not ask for anything else; every other language is produced only while
+ * at least one connected fan is reading it.
  */
 class CommentaryQueue {
   private readonly pending: BallPayload[] = [];
@@ -101,28 +119,45 @@ class CommentaryQueue {
     return this.pending.length;
   }
 
+  /** English, plus whatever the connected fans are actually reading. */
+  languagesFor(matchId: string): Lang[] {
+    const active = new Set<Lang>(['en']);
+    for (const lang of hub.activeLanguages(matchId)) active.add(lang);
+    return [...active];
+  }
+
   private async drain(): Promise<void> {
     this.draining = true;
     try {
       while (this.pending.length > 0) {
         const ball = this.pending.shift();
         if (!ball) break;
-        try {
-          const { text, source } = await generateCommentary(ball);
-          await Commentary.updateOne(
-            { matchId: ball.matchId, ballSeq: ball.seq },
-            { $set: { text, source } },
-            { upsert: true },
-          );
-          eventBus.publishEvent(ball.matchId, {
-            type: 'commentary',
-            matchId: ball.matchId,
-            ballSeq: ball.seq,
-            text,
-            source,
-          });
-        } catch (err) {
-          logger.warn('commentary failed', { seq: ball.seq, error: (err as Error).message });
+        const notable = isNotable(ball);
+
+        for (const lang of this.languagesFor(ball.matchId)) {
+          try {
+            const { text, source } = await generateCommentary(ball, lang);
+            await Commentary.updateOne(
+              { matchId: ball.matchId, ballSeq: ball.seq, lang },
+              { $set: { text, source } },
+              { upsert: true },
+            );
+            eventBus.publishEvent(ball.matchId, {
+              type: 'commentary',
+              matchId: ball.matchId,
+              ballSeq: ball.seq,
+              text,
+              source,
+              lang,
+              notable,
+            });
+          } catch (err) {
+            logger.warn('commentary failed', {
+              seq: ball.seq,
+              lang,
+              error: (err as Error).message,
+            });
+          }
         }
       }
     } finally {
