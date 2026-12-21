@@ -1,0 +1,88 @@
+'use client';
+
+import { use } from 'react';
+import Link from 'next/link';
+import { useMatchFeed } from '@/lib/useMatchFeed';
+import { Scoreboard } from '@/components/Scoreboard';
+import { BallFeed } from '@/components/BallFeed';
+import { PredictionCard } from '@/components/PredictionCard';
+import { Leaderboard } from '@/components/Leaderboard';
+import { ChatPanel } from '@/components/ChatPanel';
+import { AskBox } from '@/components/AskBox';
+import { AdminControls } from '@/components/AdminControls';
+import { ConnectionStatus } from '@/components/ConnectionStatus';
+
+export default function MatchCentrePage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  const feed = useMatchFeed(id);
+
+  if (feed.error && !feed.state) {
+    return (
+      <div className="card" role="alert">
+        <h1 className="mb-1 font-semibold">This match could not be loaded</h1>
+        <p className="text-sm text-red-400">{feed.error}</p>
+        <div className="mt-3 flex gap-2">
+          <button type="button" className="btn-primary" onClick={feed.reload}>
+            Try again
+          </button>
+          <Link href="/" className="btn-ghost">
+            All matches
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <nav aria-label="Breadcrumb">
+          <Link href="/" className="text-sm text-pitch-100 underline">
+            All matches
+          </Link>
+        </nav>
+        <ConnectionStatus status={feed.status} lastSeq={feed.lastSeq} />
+      </div>
+
+      <Scoreboard state={feed.state} />
+
+      {feed.inningsSummary && (
+        <section className="card" aria-label="Innings summary">
+          <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-white/60">
+            Innings {feed.inningsSummary.innings} summary
+          </h2>
+          <ul className="list-disc space-y-1 pl-5 text-sm">
+            {feed.inningsSummary.highlights.map((highlight) => (
+              <li key={highlight}>{highlight}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <AdminControls matchId={id} />
+
+      <div className="grid gap-4 lg:grid-cols-[3fr,2fr]">
+        <div className="space-y-4">
+          <PredictionCard
+            matchId={id}
+            balls={feed.balls}
+            innings={feed.state?.match.currentInnings ?? 1}
+          />
+          <BallFeed balls={feed.balls} commentary={feed.commentary} loading={feed.loading} />
+        </div>
+
+        <div className="space-y-4">
+          <Leaderboard rows={feed.leaderboard} loading={feed.loading} />
+          <AskBox matchId={id} />
+          <ChatPanel matchId={id} messages={feed.chat} loading={feed.loading} />
+        </div>
+      </div>
+
+      {feed.overEnd && (
+        <p className="text-center text-xs text-white/40" role="status">
+          Over {feed.overEnd.over + 1} went for {feed.overEnd.runsInOver} runs ({feed.overEnd.bucket}).
+        </p>
+      )}
+    </div>
+  );
+}
