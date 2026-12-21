@@ -1,0 +1,118 @@
+export interface PublicUser {
+  id: string;
+  email: string;
+  name: string;
+  role: 'fan' | 'admin';
+}
+
+export interface Ball {
+  matchId: string;
+  seq: number;
+  cycle: number;
+  innings: number;
+  over: number;
+  ballInOver: number;
+  isLegal: boolean;
+  runsBat: number;
+  extras: { type: string | null; runs: number };
+  wicket: { kind: string; playerOut: string } | null;
+  batter: string;
+  nonStriker: string;
+  bowler: string;
+  battingTeam: string;
+  bowlingTeam: string;
+  timestamp: string;
+  score: Score;
+}
+
+export interface Score {
+  runs: number;
+  wickets: number;
+  overs: string;
+  runRate: number;
+}
+
+export interface BatterLine {
+  name: string;
+  runs: number;
+  balls: number;
+  fours: number;
+  sixes: number;
+  out: boolean;
+  dismissal: string | null;
+  strikeRate: number;
+}
+
+export interface BowlerLine {
+  name: string;
+  overs: string;
+  runsConceded: number;
+  wickets: number;
+  economy: number;
+  legalBalls: number;
+}
+
+export interface MatchSummary {
+  id: string;
+  name: string;
+  venue: string;
+  format: string;
+  status: string;
+  oversPerInnings: number;
+  currentInnings: number;
+  battingTeam: string;
+  bowlingTeam: string;
+  target: number | null;
+  result: string | null;
+  lastSeq: number;
+}
+
+export interface MatchState {
+  match: Omit<MatchSummary, 'format' | 'lastSeq'>;
+  score: Score;
+  batters: BatterLine[];
+  scorecard: BatterLine[];
+  bowlers: BowlerLine[];
+  striker: string | null;
+  bowler: string | null;
+  lastSeq: number;
+  innings1: Score | null;
+  innings2: Score | null;
+}
+
+export interface LeaderboardRow {
+  rank: number;
+  userId: string;
+  userName: string;
+  points: number;
+  predictions: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  userId: string;
+  userName: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface Prediction {
+  id: string;
+  innings: number;
+  over: number;
+  bucket: Bucket;
+  points: number;
+  scored: boolean;
+  actualRuns: number | null;
+  actualBucket: string | null;
+}
+
+export type Bucket = '0-5' | '6-10' | '11+';
+
+export const BUCKETS: Bucket[] = ['0-5', '6-10', '11+'];
+
+export interface CommentaryLine {
+  ballSeq: number;
+  text: string;
+  source: 'llm' | 'template';
+}

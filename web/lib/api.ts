@@ -1,0 +1,120 @@
+import type {
+  Ball,
+  ChatMessage,
+  CommentaryLine,
+  LeaderboardRow,
+  MatchState,
+  MatchSummary,
+  Prediction,
+  PublicUser,
+} from './types';
+
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
+
+export const WS_URL =
+  process.env.NEXT_PUBLIC_WS_URL ?? API_URL.replace(/^http/, 'ws').replace(/\/$/, '') + '/ws';
+
+/** An error carrying the server's JSON error code, so the UI can react to it. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+interface RequestOptions {
+  method?: 'GET' | 'POST';
+  body?: unknown;
+  token?: string | null;
+  signal?: AbortSignal;
+}
+
+async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      method: options.method ?? 'GET',
+      headers: {
+        ...(options.body ? { 'content-type': 'application/json' } : {}),
+        ...(options.token ? { authorization: `Bearer ${options.token}` } : {}),
+      },
+      body: options.body ? JSON.stringify(options.body) : undefined,
+      signal: options.signal,
+      cache: 'no-store',
+    });
+  } catch {
+    throw new ApiError(0, 'network_error', 'Could not reach the server. Check your connection.');
+  }
+
+  if (response.status === 204) return undefined as T;
+
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    const error = (data as { error?: { code?: string; message?: string } } | null)?.error;
+    throw new ApiError(
+      response.status,
+      error?.code ?? 'unknown_error',
+      error?.message ?? `Request failed with status ${response.status}.`,
+    );
+  }
+  return data as T;
+}
+
+export const api = {
+  signup: (body: { email: string; password: string; name: string }) =>
+    request<{ token: string; user: PublicUser }>('/api/auth/signup', { method: 'POST', body }),
+
+  login: (body: { email: string; password: string }) =>
+    request<{ token: string; user: PublicUser }>('/api/auth/login', { method: 'POST', body }),
+
+  me: (token: string) => request<{ user: PublicUser }>('/api/auth/me', { token }),
+
+  matches: () => request<{ matches: MatchSummary[] }>('/api/matches'),
+
+  state: (id: string) => request<MatchState>(`/api/matches/${id}/state`),
+
+  balls: (id: string, since = 0) =>
+    request<{ balls: Ball[] }>(`/api/matches/${id}/balls?since=${since}&limit=60`),
+
+  commentary: (id: string, since = 0) =>
+    request<{ commentary: CommentaryLine[] }>(`/api/matches/${id}/commentary?since=${since}`),
+
+  leaderboard: (id: string) =>
+    request<{ leaderboard: LeaderboardRow[] }>(`/api/matches/${id}/leaderboard`),
+
+  chatHistory: (id: string) => request<{ messages: ChatMessage[] }>(`/api/matches/${id}/chat`),
+
+  sendChat: (id: string, token: string, text: string) =>
+    request<{ message: ChatMessage }>(`/api/matches/${id}/chat`, {
+      method: 'POST',
+      token,
+      body: { text },
+    }),
+
+  predict: (id: string, token: string, body: { innings: number; over: number; bucket: string }) =>
+    request<{ prediction: Prediction }>(`/api/matches/${id}/predictions`, {
+      method: 'POST',
+      token,
+      body,
+    }),
+
+  myPredictions: (id: string, token: string) =>
+    request<{ predictions: Prediction[] }>(`/api/matches/${id}/predictions`, { token }),
+
+  ask: (id: string, token: string, question: string) =>
+    request<{ answer: string; tool: string | null; source: string }>(`/api/matches/${id}/ask`, {
+      method: 'POST',
+      token,
+      body: { question },
+    }),
+
+  simulate: (id: string, token: string, body: { action: string; intervalMs?: number }) =>
+    request<{ simulator: { running: boolean; intervalMs: number } }>(
+      `/api/matches/${id}/simulate`,
+      { method: 'POST', token, body },
+    ),
+};
