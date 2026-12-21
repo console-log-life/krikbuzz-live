@@ -135,3 +135,76 @@ export function toLite(message: ServerMessage, player: RosterLookup): object | n
       return message;
   }
 }
+
+/**
+ * Turns a compact ball back into the normal shape.
+ *
+ * This is the reference implementation: the web client carries a copy in
+ * `web/lib/lite.ts`, and the round trip is asserted in `tests/dataSaver.test.ts`
+ * so the two cannot drift apart unnoticed.
+ */
+export interface DecodeContext {
+  matchId: string;
+  roster: readonly string[];
+  /** Home team first, away second: innings 1 is the home side batting. */
+  teams: readonly [string, string];
+  cycle?: number;
+}
+
+export function decodePlayer(ref: PlayerRef, roster: readonly string[]): string {
+  if (typeof ref === 'string') return ref;
+  return roster[ref] ?? `Player ${ref}`;
+}
+
+export function formatOversFromLegalBalls(legalBalls: number): string {
+  return `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`;
+}
+
+export function runRateFromScore(runs: number, legalBalls: number): number {
+  if (legalBalls <= 0) return 0;
+  return Math.round((runs / (legalBalls / 6)) * 100) / 100;
+}
+
+export function decodeLiteBall(lite: LiteBallMessage, context: DecodeContext): BallMessage {
+  const [runs, wickets, legalBalls] = lite.s;
+  const battingTeam = lite.i === 1 ? context.teams[0] : context.teams[1];
+  const bowlingTeam = lite.i === 1 ? context.teams[1] : context.teams[0];
+  const extraType = EXTRA_CODES[lite.xt] ?? 'none';
+
+  return {
+    type: 'ball',
+    seq: lite.seq,
+    matchId: context.matchId,
+    ...(lite.rp ? { replay: true } : {}),
+    ball: {
+      matchId: context.matchId,
+      seq: lite.seq,
+      cycle: context.cycle ?? 1,
+      innings: lite.i,
+      over: lite.o,
+      ballInOver: lite.b,
+      isLegal: lite.l === 1,
+      runsBat: lite.r,
+      extras: { type: extraType === 'none' ? null : extraType, runs: lite.x },
+      wicket:
+        lite.w === undefined
+          ? null
+          : {
+              kind: WICKET_CODES[lite.w] ?? 'bowled',
+              playerOut: decodePlayer(lite.p ?? '', context.roster),
+            },
+      batter: decodePlayer(lite.bt, context.roster),
+      nonStriker: decodePlayer(lite.ns, context.roster),
+      bowler: decodePlayer(lite.bo, context.roster),
+      battingTeam,
+      bowlingTeam,
+      timestamp: new Date(lite.t).toISOString(),
+      score: {
+        runs,
+        wickets,
+        overs: formatOversFromLegalBalls(legalBalls),
+        runRate: runRateFromScore(runs, legalBalls),
+      },
+    },
+  };
+}
