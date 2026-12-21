@@ -120,6 +120,15 @@ class CommentaryQueue {
     return this.pending.length;
   }
 
+  /** Waits for the queued lines to be written, up to a limit. For shutdown. */
+  async settle(timeoutMs = 3_000): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    while ((this.pending.length > 0 || this.draining) && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return this.pending.length === 0 && !this.draining;
+  }
+
   /** English, plus whatever the connected fans are actually reading. */
   languagesFor(matchId: string): Lang[] {
     const active = new Set<Lang>(['en']);

@@ -375,6 +375,12 @@ export function useMatchFeed(matchId: string, options: MatchFeedOptions = {}): M
             setLeagueBoards((previous) => ({ ...previous, [board.leagueId]: board }));
             break;
           }
+          case 'shutdown':
+            // A planned restart. The socket closes right after this; the
+            // backoff below reconnects with the seq already seen, so the
+            // replay covers the gap.
+            setStatus('reconnecting');
+            break;
           case 'data_usage':
             setDataUsage({
               sent: message['sent'] as number,

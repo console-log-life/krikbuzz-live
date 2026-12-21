@@ -8,7 +8,8 @@ services:
     region: singapore
     buildCommand: npm ci && npm run build
     startCommand: npm start
-    healthCheckPath: /api/health
+    # Readiness, not liveness: it also checks Mongo and Redis.
+    healthCheckPath: /api/ready
     envVars:
       - key: NODE_ENV
         value: production

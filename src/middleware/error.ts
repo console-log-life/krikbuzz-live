@@ -28,6 +28,19 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     return;
   }
 
+  // Body parser rejections: a body over the 64 KB limit, an unsupported
+  // encoding, and so on. These are the caller's problem, not a server fault,
+  // and they leave as the same error shape as everything else.
+  const bodyError = err as { status?: number; statusCode?: number; type?: string };
+  const status = Number(bodyError.status ?? bodyError.statusCode ?? 0);
+  if (bodyError.type && status >= 400 && status < 500) {
+    const code = status === 413 ? 'payload_too_large' : 'bad_request';
+    const message =
+      status === 413 ? 'Request body is larger than the 64 KB limit.' : 'Request body was rejected.';
+    res.status(status).json({ error: { code, message } });
+    return;
+  }
+
   logger.error('unhandled error', { message: (err as Error)?.message, stack: (err as Error)?.stack });
   res.status(500).json({ error: { code: 'internal_error', message: 'Something went wrong.' } });
 };

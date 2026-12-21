@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { env } from './config/env.js';
+import { assertProductionConfig, env } from './config/env.js';
 import { logger } from './util/logger.js';
 import { createApp } from './app.js';
 import { connectMongo, disconnectMongo } from './db/mongo.js';
@@ -14,8 +14,21 @@ import { initRateLimiters } from './services/rateLimiter.js';
 import { closeSharedRedis } from './bus/redisClient.js';
 import { simulatorLock } from './bus/lock.js';
 import { simulator } from './sim/simulator.js';
+import { commentaryQueue } from './features/commentary.js';
+
+/** How long a planned shutdown is allowed to take before the process exits anyway. */
+const SHUTDOWN_GRACE_MS = 10_000;
 
 async function main(): Promise<void> {
+  // Production refuses to start on development defaults rather than quietly
+  // writing to the wrong database or signing tokens with a published secret.
+  const problems = assertProductionConfig();
+  if (problems.length > 0) {
+    logger.error('refusing to start: configuration is incomplete', { problems });
+    for (const problem of problems) console.error(`  - ${problem}`);
+    process.exit(1);
+  }
+
   await connectMongo();
   await runMigrations();
   await seedAdmin();
@@ -51,17 +64,41 @@ async function main(): Promise<void> {
     });
   });
 
+  /**
+   * A planned shutdown, in the order that loses the least.
+   *
+   * Stop making balls, tell every socket why it is about to close (so it
+   * reconnects with its own `since` and replays the gap), stop accepting new
+   * work, let the commentary already queued finish writing, then release the
+   * simulator lock and close Redis and Mongo. A hard timer makes sure a stuck
+   * dependency cannot hold the process open for ever.
+   */
+  let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     logger.info('shutting down', { signal });
+
+    const hardStop = setTimeout(() => {
+      logger.warn('shutdown took too long; exiting anyway');
+      process.exit(0);
+    }, SHUTDOWN_GRACE_MS);
+    hardStop.unref?.();
+
     simulator.stop();
     hub.closeAll();
     wss.close();
     server.close();
+
+    const settled = await commentaryQueue.settle(3_000);
+    if (!settled) logger.warn('commentary queue did not drain before shutdown');
+
     await simulatorLock.release();
     await pulseService.close();
     await eventBus.close();
     await closeSharedRedis();
     await disconnectMongo();
+    logger.info('shutdown complete', { signal });
     process.exit(0);
   };
 

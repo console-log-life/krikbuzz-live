@@ -114,7 +114,7 @@ async function signUpFans(base: string, count: number): Promise<(string | null)[
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           email: `loadtest-${run}-${i}@example.com`,
-          password: 'loadtest-password',
+          password: 'loadtest-password-1',
           name: `Load fan ${i}`,
         }),
       });

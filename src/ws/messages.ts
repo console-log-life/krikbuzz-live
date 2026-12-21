@@ -158,6 +158,14 @@ export interface PongMessage {
   type: 'pong';
 }
 
+/** Sent to every socket just before a planned restart closes it. */
+export interface ShutdownMessage {
+  type: 'shutdown';
+  matchId: string;
+  message: string;
+  reconnect: boolean;
+}
+
 export interface ErrorMessage {
   type: 'error';
   error: { code: string; message: string };
@@ -178,6 +186,7 @@ export type ServerMessage =
   | HelloMessage
   | SyncedMessage
   | PongMessage
+  | ShutdownMessage
   | ErrorMessage;
 
 /** Events that travel between instances over Redis. */

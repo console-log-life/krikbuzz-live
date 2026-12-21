@@ -325,11 +325,19 @@ export class Hub {
     return { sent: client.bytesSent, full: client.bytesFull, savedPct };
   }
 
-  closeAll(): void {
-    for (const room of this.rooms.values()) {
-      for (const client of room) {
+  /**
+   * Closes every socket, telling each one why first.
+   *
+   * The `shutdown` message and the 1012 ("service restart") close code let a
+   * client reconnect deliberately with its own `since`, so a deploy costs a fan
+   * a reconnect and no balls.
+   */
+  closeAll(reason = 'The server is restarting. Reconnecting will replay anything missed.'): void {
+    for (const matchId of this.rooms.keys()) {
+      for (const client of this.rooms.get(matchId) ?? []) {
         try {
-          client.socket.close(1001, 'server shutting down');
+          this.send(client, { type: 'shutdown', matchId, message: reason, reconnect: true });
+          client.socket.close(1012, 'server restarting');
         } catch {
           /* already gone */
         }

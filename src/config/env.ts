@@ -33,3 +33,29 @@ export const env = {
 } as const;
 
 export type Env = typeof env;
+
+export const DEV_JWT_SECRET = 'dev-only-secret-change-me';
+
+/**
+ * Refuses to start a production instance with development defaults.
+ *
+ * A missing database URL or a default signing secret in production is worse
+ * than not starting: the first would quietly write to a local database that is
+ * not there, and the second would accept tokens anyone could mint. Development
+ * keeps its defaults so `npm run dev` needs no setup.
+ */
+export function assertProductionConfig(): string[] {
+  if (env.nodeEnv !== 'production') return [];
+
+  const problems: string[] = [];
+  if (!process.env.MONGODB_URI) {
+    problems.push('MONGODB_URI is not set. Point it at your MongoDB connection string.');
+  }
+  if (!process.env.JWT_SECRET || process.env.JWT_SECRET === DEV_JWT_SECRET) {
+    problems.push('JWT_SECRET is missing or still the development default. Set a long random string.');
+  }
+  if (env.corsOrigin === '*') {
+    problems.push('CORS_ORIGIN is "*". Set it to the web client origin, comma separated if several.');
+  }
+  return problems;
+}

@@ -8,7 +8,16 @@ export const authRouter: Router = Router();
 
 const signupSchema = z.object({
   email: z.string().trim().email('A valid email is required.'),
-  password: z.string().min(8, 'Password must be at least 8 characters.').max(128),
+  password: z
+    .string()
+    .min(10, 'Password must be at least 10 characters.')
+    .max(128)
+    .refine((value) => /[A-Za-z]/.test(value) && /[0-9]/.test(value), {
+      message: 'Password must contain at least one letter and one number.',
+    })
+    .refine((value) => new Set(value).size > 3, {
+      message: 'Password is too repetitive.',
+    }),
   name: z.string().trim().min(2, 'Name must be at least 2 characters.').max(60),
 });
 
