@@ -249,7 +249,7 @@ describe('the ball path', () => {
   it('is not delayed by a push service that never answers', async () => {
     const fan = await makeUser();
     // A sender that hangs for far longer than a ball interval.
-    let release: (() => void) | null = null;
+    let release = (): void => undefined;
     const hung = new Promise<void>((resolve) => {
       release = resolve;
     });
@@ -280,6 +280,6 @@ describe('the ball path', () => {
     // And the balls were still stored and broadcast immediately.
     expect(slowest).toBeLessThan(500);
 
-    release?.();
+    release();
   });
 });

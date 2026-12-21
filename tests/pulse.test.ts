@@ -5,12 +5,15 @@ import { clearDb, closeTestDb, useTestDb } from './helpers/db.js';
 import { bearer, makeUser } from './helpers/auth.js';
 import { seedBalls, seedMatch, TEST_MATCH_ID } from './helpers/match.js';
 import {
+  PEAK_DECAY_PER_SECOND,
   PEAK_FLOOR_PER_SECOND,
   PULSE_WINDOW_MS,
   REACTIONS,
+  decayPeak,
   intensityFrom,
   isReaction,
   isWithinWindow,
+  openWindow,
   ratePerSecond,
   reactionDelta,
   topReactions,
@@ -102,6 +105,43 @@ describe('the pulse maths', () => {
     expect(topReactions(counts, 2)).toHaveLength(2);
     expect(totalReactions(counts)).toBe(13);
     expect(topReactions({})).toEqual([]);
+  });
+
+  it('decays the peak towards the current rate', () => {
+    // No time has passed: the peak is untouched.
+    expect(decayPeak(20, 2, 0)).toBe(20);
+
+    // One second of decay moves 3% of the way from the peak to the rate.
+    expect(decayPeak(20, 0, 1_000)).toBeCloseTo(20 * PEAK_DECAY_PER_SECOND, 6);
+    expect(decayPeak(20, 10, 1_000)).toBeCloseTo(10 + 10 * PEAK_DECAY_PER_SECOND, 6);
+
+    // About 23 seconds is the half-life.
+    expect(decayPeak(20, 0, 22_800) / 20).toBeCloseTo(0.5, 2);
+
+    // A new high is taken at once rather than approached.
+    expect(decayPeak(5, 40, 1_000)).toBe(40);
+    // And it never goes negative.
+    expect(decayPeak(0, 0, 60_000)).toBe(0);
+  });
+
+  it('lets a quiet over recover after a roar', () => {
+    // A big spike, then the crowd settles to a tenth of it.
+    const roar = 40;
+    const settled = 4;
+    const immediately = intensityFrom(settled, decayPeak(roar, settled, 0));
+    const aMinuteLater = intensityFrom(settled, decayPeak(roar, settled, 60_000));
+
+    expect(immediately).toBe(10);
+    // Still a long way below the roar, but no longer reading near nothing.
+    expect(aMinuteLater).toBeGreaterThan(immediately * 2);
+    expect(aMinuteLater).toBeLessThan(100);
+  });
+
+  it('lists the balls still open, oldest first', () => {
+    expect(openWindow(10)).toEqual([8, 9, 10]);
+    expect(openWindow(2)).toEqual([1, 2]);
+    expect(openWindow(1)).toEqual([1]);
+    expect(openWindow(0)).toEqual([]);
   });
 
   it('opens only the last three balls', () => {
@@ -258,6 +298,28 @@ describe('aggregation', () => {
     service.reset();
   });
 
+  it('carries every open ball, so a late tap reaches everyone', async () => {
+    const published: PulseMessage[] = [];
+    const service = new PulseService({ publish: (_matchId, message) => published.push(message) });
+    service.noteBall(TEST_MATCH_ID, 10);
+
+    // One fan taps the newest ball, another taps the one before it.
+    await service.react({ matchId: TEST_MATCH_ID, seq: 10, userId: 'fan-a', emoji: FIRE! });
+    await service.react({ matchId: TEST_MATCH_ID, seq: 9, userId: 'fan-b', emoji: CLAP! });
+
+    const message = await service.flush(TEST_MATCH_ID);
+    expect(message?.balls.map((ball) => ball.seq)).toEqual([8, 9, 10]);
+    expect(message?.balls.find((ball) => ball.seq === 9)?.counts).toEqual({ [CLAP!]: 1 });
+    expect(message?.balls.find((ball) => ball.seq === 10)?.counts).toEqual({ [FIRE!]: 1 });
+    expect(message?.balls.find((ball) => ball.seq === 8)?.counts).toEqual({});
+
+    // The top-level fields still describe the newest ball, as they always did.
+    expect(message?.seq).toBe(10);
+    expect(message?.counts).toEqual({ [FIRE!]: 1 });
+    expect(message?.total).toBe(1);
+    service.reset();
+  });
+
   it('reports the newest ball, not the one that was tapped', async () => {
     const published: PulseMessage[] = [];
     const service = new PulseService({ publish: (_matchId, message) => published.push(message) });
@@ -308,6 +370,7 @@ describe('Data Saver', () => {
       counts: { [FIRE!]: total },
       intensity: 40,
       total,
+      balls: [{ seq: 10, counts: { [FIRE!]: total } }],
     });
 
     for (let i = 1; i <= 4; i += 1) localHub.broadcastEvent(TEST_MATCH_ID, pulse(i));

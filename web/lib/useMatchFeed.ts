@@ -353,7 +353,17 @@ export function useMatchFeed(matchId: string, options: MatchFeedOptions = {}): M
               intensity: (message['intensity'] as number) ?? 0,
             };
             setPulse(next);
-            setReactions((previous) => ({ ...previous, [next.seq]: next.counts }));
+            // Every ball still open for reactions, so a late tap on the
+            // previous delivery updates its chips too.
+            const open =
+              (message['balls'] as { seq: number; counts: ReactionCounts }[] | undefined) ?? [
+                { seq: next.seq, counts: next.counts },
+              ];
+            setReactions((previous) => {
+              const merged = { ...previous };
+              for (const ball of open) merged[ball.seq] = ball.counts;
+              return merged;
+            });
             break;
           }
           case 'league_leaderboard': {

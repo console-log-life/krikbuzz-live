@@ -31,11 +31,13 @@ export interface CommentaryMessage {
 }
 
 /**
- * The crowd's reaction to one ball.
+ * The crowd's reaction to the balls still open for reactions.
  *
  * Aggregated: at most one of these a second per match, however many fans are
- * tapping. `intensity` is 0-100, reactions a second over the last ten seconds
- * scaled against the loudest this match has been.
+ * tapping. `seq`, `counts` and `total` describe the newest ball; `balls` carries
+ * every ball still inside the three-ball window, so a late tap on the previous
+ * delivery reaches everyone too. `intensity` is 0-100, reactions a second over
+ * the last ten seconds against a peak that decays 3% a second.
  */
 export interface PulseMessage {
   type: 'pulse';
@@ -44,6 +46,7 @@ export interface PulseMessage {
   counts: Record<string, number>;
   intensity: number;
   total: number;
+  balls: { seq: number; counts: Record<string, number> }[];
 }
 
 /**

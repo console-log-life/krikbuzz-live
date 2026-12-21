@@ -24,6 +24,17 @@ export const PULSE_WINDOW_MS = 10_000;
  */
 export const PEAK_FLOOR_PER_SECOND = 2;
 
+/**
+ * How fast the peak forgets.
+ *
+ * The peak decays 3% a second towards the current rate, which is itself the
+ * ten-second average, so one enormous roar does not leave the meter reading
+ * near zero for the rest of the innings. A half-life of about 23 seconds, or
+ * roughly nine balls: long enough that the six before this one still counts,
+ * short enough that a quiet over recovers.
+ */
+export const PEAK_DECAY_PER_SECOND = 0.97;
+
 /** At most one pulse message per match per second, however many fans tap. */
 export const PULSE_INTERVAL_MS = 1_000;
 
@@ -51,6 +62,20 @@ export function intensityFrom(rate: number, peakRate: number): number {
 }
 
 export type ReactionCounts = Partial<Record<Reaction, number>>;
+
+/**
+ * The peak after `elapsedMs` of decay towards `rate`.
+ *
+ *   peak' = rate + (peak - rate) x 0.97^seconds
+ *
+ * A new high is adopted at once (the `max`), an old high fades gently. Both
+ * arguments are reactions a second.
+ */
+export function decayPeak(peak: number, rate: number, elapsedMs: number): number {
+  const seconds = Math.max(0, elapsedMs) / 1_000;
+  const decayed = rate + (peak - rate) * PEAK_DECAY_PER_SECOND ** seconds;
+  return Math.max(0, rate, decayed);
+}
 
 /** Loudest reaction first, ties broken by the fixed emoji order, so it is stable. */
 export function topReactions(
@@ -83,6 +108,15 @@ export function reactionDelta(
 ): { changed: boolean; increment: Reaction | null; decrement: Reaction | null } {
   if (previous === next) return { changed: false, increment: null, decrement: null };
   return { changed: true, increment: next, decrement: previous };
+}
+
+/** The balls still open for reactions, oldest first. */
+export function openWindow(latestSeq: number): number[] {
+  const seqs: number[] = [];
+  for (let seq = Math.max(1, latestSeq - REACTION_WINDOW_BALLS + 1); seq <= latestSeq; seq += 1) {
+    seqs.push(seq);
+  }
+  return seqs;
 }
 
 /** True when `seq` is still inside the window of balls fans may react to. */

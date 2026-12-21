@@ -8,8 +8,10 @@ import {
   PULSE_INTERVAL_MS,
   PULSE_WINDOW_MS,
   REACTION_WINDOW_BALLS,
+  decayPeak,
   intensityFrom,
   isWithinWindow,
+  openWindow,
   ratePerSecond,
   reactionDelta,
   topReactions,
@@ -196,6 +198,7 @@ export class PulseService {
   private store: PulseStore = new MemoryPulseStore();
   private redis: Redis | null = null;
   private readonly peak = new Map<string, number>();
+  private readonly peakAt = new Map<string, number>();
   private readonly latest = new Map<string, number>();
   private readonly timers = new Map<string, NodeJS.Timeout>();
   private readonly lastPublishedAt = new Map<string, number>();
@@ -277,16 +280,38 @@ export class PulseService {
   /** The current reading for one ball, for the REST endpoint and the broadcast. */
   async view(matchId: string, seq: number): Promise<PulseView> {
     const counts = await this.countsFor(matchId, seq);
-    const rate = await this.store.rate(matchId, this.now());
-    const peak = Math.max(this.peak.get(matchId) ?? 0, rate);
-    this.peak.set(matchId, peak);
     return {
       seq,
       counts,
       top: topReactions(counts),
       total: totalReactions(counts),
-      intensity: intensityFrom(rate, peak),
+      intensity: await this.intensity(matchId),
     };
+  }
+
+  /**
+   * The noise reading, against a peak that decays towards the current rate.
+   *
+   * Reading it advances the decay, which is what makes a quiet over after a
+   * roar read as quiet rather than as nothing at all.
+   */
+  private async intensity(matchId: string): Promise<number> {
+    const now = this.now();
+    const rate = await this.store.rate(matchId, now);
+    const previous = this.peak.get(matchId) ?? 0;
+    const peak = decayPeak(previous, rate, now - (this.peakAt.get(matchId) ?? now));
+    this.peak.set(matchId, peak);
+    this.peakAt.set(matchId, now);
+    return intensityFrom(rate, peak);
+  }
+
+  /** Counts for every ball still open, oldest first. */
+  async windowCounts(matchId: string, latestSeq: number): Promise<
+    { seq: number; counts: ReactionCounts }[]
+  > {
+    const seqs = openWindow(latestSeq);
+    const counts = await Promise.all(seqs.map((seq) => this.store.counts(matchId, seq)));
+    return seqs.map((seq, index) => ({ seq, counts: counts[index] ?? {} }));
   }
 
   /** Live counts while a ball is open, the stored tally once it has closed. */
@@ -321,20 +346,28 @@ export class PulseService {
     this.timers.set(matchId, timer);
   }
 
-  /** Publishes the pulse for the newest ball of this match. */
+  /**
+   * Publishes the pulse for every ball still open.
+   *
+   * The newest ball keeps the top-level `seq`, `counts` and `total` it has
+   * always had; `balls` carries the whole three-ball window, so a tap on the
+   * previous delivery reaches every fan rather than only the one who sent it.
+   */
   async flush(matchId: string): Promise<PulseMessage | null> {
     const seq = this.latest.get(matchId) ?? (await this.latestFor(matchId));
     if (seq <= 0) return null;
     this.lastPublishedAt.set(matchId, this.now());
 
-    const view = await this.view(matchId, seq);
+    const balls = await this.windowCounts(matchId, seq);
+    const newest = balls[balls.length - 1]?.counts ?? {};
     const message: PulseMessage = {
       type: 'pulse',
       matchId,
       seq,
-      counts: view.counts,
-      intensity: view.intensity,
-      total: view.total,
+      counts: newest,
+      intensity: await this.intensity(matchId),
+      total: totalReactions(newest),
+      balls: balls as PulseMessage['balls'],
     };
     this.publish(matchId, message);
     return message;
@@ -368,6 +401,7 @@ export class PulseService {
     this.lastPublishedAt.clear();
     this.latest.clear();
     this.peak.clear();
+    this.peakAt.clear();
     this.store.clear();
   }
 
