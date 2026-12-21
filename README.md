@@ -208,6 +208,16 @@ Latency is measured from the ball's own `timestamp` to the moment the client par
 it. Balls replayed from the database on connect are counted separately: they were
 bowled before that client existed, so their age is not a measure of delivery speed.
 
+The two-instance path was checked the same way: two servers sharing one Redis, the
+first holding the simulator lock and the second running no simulator at all. Clients
+connected to the second instance received every ball the first one produced, in
+order and without duplicates, at a p50 of 7 ms — which only happens if the Redis
+fan-out is doing its job, since that instance bowls nothing itself.
+
+Note for PowerShell users: `npm run loadtest -- --url ...` loses the arguments,
+because PowerShell eats the `--`. Run `npx tsx scripts/loadtest.ts --url ...`
+instead.
+
 ## How a reconnecting fan gets the balls they missed
 
 The client remembers the highest `seq` it has seen and reconnects with
