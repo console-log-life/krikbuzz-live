@@ -160,6 +160,16 @@ player names, the teams, a timestamp, and the team score after the ball. There i
 unique index on `(matchId, seq)` and another on `(matchId, userId, innings, over)`
 for predictions.
 
+That prediction index deliberately leaves out `cycle`, as the contract specifies,
+which means a fan could not call over 3 twice under the same match id. Since the
+demo match restarts for ever under the id `demo`, each new cycle clears the previous
+game's predictions, so every match is a fresh contest and the leaderboard always
+describes the game on screen.
+
+Chat and question rate limits are kept in process memory rather than in Redis. That
+is correct for one instance, and for several behind a load balancer with sticky
+sessions; see `src/services/rateLimiter.ts` for what a shared window would take.
+
 Scoring itself lives in pure functions in `src/core/scoreboard.ts`: `applyBall(state, ball)`
 returns a new state and never mutates its input. Wides and no-balls are not legal
 balls and do not advance the over; byes and leg-byes are team runs but never batter

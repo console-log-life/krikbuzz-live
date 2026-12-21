@@ -1,10 +1,12 @@
 /**
- * Sliding-window rate limiting.
+ * Sliding-window rate limiting, held in this process.
  *
- * In-memory by default, which is correct for a single instance. When Redis is
- * configured the same window is kept in a sorted set, so the limit holds across
- * instances; if Redis fails the limiter falls back to the local window rather
- * than letting everything through.
+ * Correct for a single instance, and for several instances behind a load
+ * balancer with sticky sessions, since a fan's requests then land on one of
+ * them. Without sticky sessions the effective limit becomes the window times the
+ * number of instances; moving the window into a Redis sorted set
+ * (ZREMRANGEBYSCORE then ZCARD then ZADD, under one key per user) would close
+ * that gap, and is the one piece of state this server keeps in memory.
  */
 export interface RateDecision {
   allowed: boolean;
