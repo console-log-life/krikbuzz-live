@@ -1,0 +1,316 @@
+# Krikbuzz Live — walkthrough notes
+
+Study notes for talking through this project out loud. Every section names the exact
+file and function, so a question can always be answered by opening one of them.
+
+Contents: [reconnect replay](#1-how-a-reconnecting-fan-gets-the-balls-they-missed) ·
+[grounded stats](#2-how-the-stats-are-kept-honest) ·
+[win probability](#3-the-win-probability-model) ·
+[Data Saver](#4-data-saver-encoding) ·
+[Crowd Pulse](#5-crowd-pulse-aggregation) ·
+[wicket push](#6-wicket-alerts-over-web-push) ·
+[shared rate limits](#7-rate-limits-shared-across-instances) ·
+[100,000 fans](#8-what-breaks-first-at-100000-fans)
+
+---
+
+## 1. How a reconnecting fan gets the balls they missed
+
+**Files:** `src/ws/server.ts` (`parseQuery`, `catchUp`), `src/ws/hub.ts`
+(`Hub.register`, `sendReplayChunk`, `goLive`, `broadcastBall`, `write`),
+`src/models/ball.ts`, `web/lib/useMatchFeed.ts`. **Test:** `tests/replay.test.ts`,
+`tests/hub.test.ts`.
+
+The client remembers the highest `seq` it has seen and reconnects with
+`?since=<lastSeq>` (`web/lib/useMatchFeed.ts` keeps it in a ref so a re-render cannot
+lose it). On the server the order is fixed, and the order is the whole trick:
+
+1. **Register before reading anything.** `hub.register(socket, matchId, since, …)`
+   puts the socket in the match's set straight away, with `state: 'catching_up'`.
+   From that instant, `broadcastBall` no longer writes to this socket — it appends to
+   that client's own `buffer` array. The socket is a member of the match before a
+   single row has been read, so there is no window in which a new ball has nowhere to
+   go.
+2. **Replay from MongoDB.** `catchUp` reads `{ matchId, seq: { $gt: since } }` sorted
+   by `seq`, in chunks, up to `MAX_REPLAY_BALLS = 5000` (`src/ws/server.ts:17`), and
+   writes each chunk with `hub.sendReplayChunk`. Chunking matters because a fan who
+   has been away for an innings must not turn into one huge allocation.
+3. **Flush the buffer and go live in the same step.** `hub.goLive(client, replayed)`
+   sorts `client.buffer` by `seq`, writes anything not already sent, clears the buffer
+   and sets `state: 'live'` — synchronously, with no `await` anywhere between. That is
+   what makes the gap between "finished replaying" and "now receiving live" exactly
+   zero balls wide.
+4. **One last guard on every write.** Each client carries `lastSentSeq`; `Hub.write`
+   drops any ball at or below it. So the path is idempotent: a ball that somehow came
+   down both routes is sent once, and out-of-order delivery is impossible.
+5. **The client re-applies the same rule.** `useMatchFeed` ignores any `seq` at or
+   below its own high-water mark, so even a duplicated frame is invisible in the UI.
+
+After the flush — never before it — `maybeSendRecap` builds the "Kya chhoota?" recap
+on that one socket (section 2). A heartbeat (`HEARTBEAT_MS = 15_000`) terminates a
+socket that misses a pong, and the client reconnects with backoff 1s, 2s, 4s, 8s,
+15s plus jitter.
+
+**How to show it:** `tests/replay.test.ts` watches three balls, disconnects, misses
+three, reconnects with `since`, and asserts the combined stream is `1..8` — no gaps,
+no repeats.
+
+---
+
+## 2. How the stats are kept honest
+
+**Files:** `src/features/askTools.ts`, `src/features/ask.ts` (`selectToolLocally`,
+`askMatch`, `REFUSAL`), `src/features/guardrail.ts` (`normaliseDigits`,
+`collectNumbers`, `extractNumbers`, `checkNumbers`), `src/features/commentary.ts`,
+`src/features/catchup.ts` (`buildCatchupFacts`, `templateRecap`),
+`src/llm/index.ts` (`completeOrFallback`). **Tests:** `tests/guardrail.test.ts`,
+`tests/ai.test.ts`, `tests/catchup.test.ts`.
+
+The rule is that **the model never queries anything and never does arithmetic**. It
+picks a tool and then phrases that tool's output.
+
+- **Tools only.** `askTools.ts` holds twelve read-only queries over the stored balls:
+  `current_score`, `top_scorers`, `top_wicket_takers`, `batter_stats`,
+  `bowler_figures`, `required_run_rate`, `boundaries_count`, `extras_breakdown`,
+  `last_balls`, `partnership`, `over_runs`, `match_info`. `selectToolLocally` matches
+  the question against keyword patterns first; the model is only asked to choose when
+  that is ambiguous.
+- **A number check after generation.** `checkNumbers(answer, toolData)` pulls every
+  number out of the generated sentence (`extractNumbers`, after `normaliseDigits`
+  rewrites Devanagari digits so a Hindi line is held to the same standard) and
+  compares it with the set of numbers the tool returned (`collectNumbers` walks the
+  object). One number that is not in that set means the model invented it, and the
+  template answer — built from the same tool output — goes out instead.
+- **A refusal when no tool fits.** No tool matched means `REFUSAL`: *"I can only
+  answer from this match's data…"*. Career records, other matches and "who will win"
+  all land here.
+- **Commentary from one ball.** `commentary.ts` passes that delivery's own JSON and
+  the score after it, nothing else, and the line always goes out as a separate
+  `commentary` message *after* the ball.
+- **Every call is bounded and logged.** `completeOrFallback` gives each call
+  `LLM_TIMEOUT_MS` (2 s by default) and logs which path was taken — `llm path` with a
+  latency, or `llm fallback` with a reason — so "did the model answer this?" is a
+  question the logs answer. `npm run llm:check` exercises all of it against the real
+  provider when `GROQ_API_KEY` is set.
+
+With no API key at all, every one of these features still works on templates. The
+whole test suite runs that way.
+
+---
+
+## 3. The win probability model
+
+**File:** `src/core/winProbability.ts` — pure, deterministic, no I/O and no model
+call. **Tests:** `tests/winProbability.test.ts`, `tests/winProbability.api.test.ts`.
+
+The shape of it: *how much batting resource is left* → *how many runs that is worth*
+→ *compare with what is needed* → *squash through a logistic curve*.
+
+- `RESOURCES` is a hand-built table in the spirit of DLS: rows are overs remaining,
+  columns wickets lost, values the percentage of batting resource left. It is
+  generated at module load from two small constant arrays —
+  `ASYMPTOTIC_RUNS = [245, 230, 205, 175, 142, 112, 83, 57, 36, 17]` (what a team
+  with that many wickets down could still make given unlimited overs) and
+  `DECAY_PER_OVER = [0.048, … , 0.172]` (how fast that ceiling is approached, faster
+  when few wickets are left). `resourcesRemaining(ballsRemaining, wicketsLost)`
+  interpolates inside it.
+- `expectedRemainingRuns` turns resource into runs. In a chase, that is compared with
+  the runs still required; the difference is divided by `chaseSigma(ballsRemaining)`
+  and passed to `logistic(z) = 1 / (1 + e^-z)`. **Sigma narrows as the chase
+  shortens**, which is why one dot ball in the last over moves the number far more
+  than one in the sixth.
+- First innings has no target, so `projectedTotal` is compared with
+  `PAR_SCORE = 165` and divided by `FIRST_INNINGS_RUN_SIGMA = 25`.
+- The reading is clamped to `MIN_PCT = 1` … `MAX_PCT = 99` while the match is live —
+  no model should ever claim certainty — and only `settled()` returns a true 0 or 100,
+  once the result is actually decided.
+- `findTurningPoints(series, …)` picks the three largest swings between consecutive
+  readings; the match page links each one to its ball in the feed.
+
+**Cost:** 0.13 microseconds a ball over 200,000 calls, and 18 microseconds to find
+the turning points in a full 240-ball match. It is still computed *after* the
+broadcast (`src/sim/simulator.ts`) and stored without being awaited, because the ball
+path is not the place to find out that an assumption was wrong.
+
+---
+
+## 4. Data Saver encoding
+
+**Files:** `src/ws/lite.ts` (`toLiteBall`, `toLite`, `extraCode`, `wicketCode`,
+`legalBallsFromOvers`, `decodeLiteBall`), `src/ws/roster.ts`, `src/ws/hub.ts`
+(`LITE_THROTTLE_MS`, `allowThrottled`, `write`, `usage`),
+`web/lib/lite.ts`. **Test:** `tests/dataSaver.test.ts`.
+
+A socket opened with `?mode=lite` gets the same feed in a compact encoding. Four
+moves, in order of how much they save:
+
+1. **Short keys.** `batsman` → `b`, `commentary` → `c`, and so on.
+2. **Codes instead of words.** `extraCode` maps `wide | no-ball | bye | leg-bye` to a
+   small integer; `wicketCode` does the same for dismissal kinds.
+3. **Positions instead of names.** A player is their index in the squad, which is sent
+   once in the `hello` message (`src/ws/roster.ts`); `decodePlayer` reverses it on the
+   client.
+4. **Three numbers instead of a score object.** Runs, wickets and legal balls;
+   `formatOversFromLegalBalls` and `runRateFromScore` rebuild the display on the
+   client, so no formatted string travels.
+
+Two things are deliberately **not** changed: `"type": "ball"` and the integer `"seq"`.
+That keeps the contract and all the replay logic identical — lite mode is a different
+encoding of the same stream, not a different stream. On top of the encoding, chat,
+leaderboard, pulse and league boards are throttled to one every
+`LITE_THROTTLE_MS = 5000` (`Hub.allowThrottled`), and commentary is limited to
+wickets and boundaries.
+
+`Hub.write` serialises each format **once per ball, not once per socket**, and counts
+both what it sent and what the full form would have cost; `Hub.usage` turns that into
+the "Data saved this match: X KB (Y%)" line.
+
+**Measured:** ball messages 428 → 122 bytes (71.4% smaller) over a 120-ball sample;
+over a live socket with commentary and win probability included, 19,527 bytes against
+6,231 for the same 25 balls — **68.1% less**.
+
+---
+
+## 5. Crowd Pulse aggregation
+
+**Files:** `src/core/pulse.ts` (pure maths), `src/services/pulseService.ts` (state
+and the once-a-second flush), `src/routes/matches.ts` (the `react` endpoint),
+`web/components/CrowdPulse.tsx`. **Test:** `tests/pulse.test.ts`.
+
+The expensive way to build this is to broadcast every tap. This does the opposite:
+**count the taps, publish the crowd.**
+
+- A tap is an HTTP `POST /api/matches/:id/react`, not a socket message. It updates a
+  counter and returns the fan's own view immediately, so the UI never waits for a
+  broadcast.
+- The crowd goes out as a single `pulse` message **at most once a second per match**
+  (`PULSE_INTERVAL_MS = 1000`; Data Saver sockets get it every five seconds). The cost
+  of the crowd is set by the clock, not by its size.
+- **The window is three balls** (`REACTION_WINDOW_BALLS = 3`, `openWindow(latestSeq)`),
+  because a fan taps the ball they just watched, which may not be the newest one. Each
+  `pulse` carries a `balls: [{ seq, counts }]` array for every open ball, so a late tap
+  on ball *n-2* still reaches everyone within the same one-a-second budget.
+- **One reaction per fan per ball.** `reactionDelta` turns a changed vote into
+  *minus the old, plus the new*, so changing your mind moves the count instead of
+  adding to it. Ten taps per ten seconds per fan, and only the five emoji in
+  `REACTIONS`; anything else is a `400`, `409` or `429`.
+- **The meter.** `ratePerSecond(times, now)` is reactions a second over
+  `PULSE_WINDOW_MS = 10_000`. `intensityFrom(rate, peakRate)` reads that against the
+  loudest the match has been, with `PEAK_FLOOR_PER_SECOND = 2` so three friends in a
+  test match do not peg the meter at 100.
+- **The peak decays.** A single roar used to flatten the rest of the match. `decayPeak`
+  applies `peak' = rate + (peak - rate) × PEAK_DECAY_PER_SECOND^seconds` with
+  `PEAK_DECAY_PER_SECOND = 0.97` — about 3% a second, a half-life near 23 seconds or
+  nine balls. A new high is adopted instantly; an old one fades towards the current
+  rate, so the ground can get loud again.
+- **Where the counts live.** In memory on a single instance; in Redis when `REDIS_URL`
+  is set — `HINCRBY` for the tallies, a fan→emoji hash so a changed vote cannot
+  double-count, and a per-second counter so the meter measures the whole crowd rather
+  than one instance's share. A ball's final counts are written to the `reactions`
+  collection once it leaves the window.
+
+**Measured:** 50 fans tapping on every ball for a minute — 1,200 reactions accepted,
+0 rejected, nothing missed, duplicated or out of order, ball fan-out p95 102 ms
+against a one-second target.
+
+---
+
+## 6. Wicket alerts over Web Push
+
+**Files:** `src/services/pushService.ts` (`init`, `subscribe`, `unsubscribe`,
+`notifyWicket`, `PUSH_CONCURRENCY`), `src/routes/push.ts`,
+`src/models/pushSubscription.ts`, `src/sim/simulator.ts` (the call site),
+`web/components/InstallAndAlerts.tsx`, `web/public/sw.js`. **Test:**
+`tests/push.test.ts`.
+
+- **Off by default, and honest about it.** With no VAPID keys, `init()` logs that push
+  is off and `GET /api/push/key` returns `{ enabled: false, reason, publicKey: null }`.
+  The UI reads that and shows the reason instead of a dead toggle; `subscribe` returns
+  `503 push_disabled` rather than failing at send time.
+- **Permission on click only.** The browser is asked for notification permission
+  inside the click handler for "Alert me on wickets" — never on page load.
+- **Never on the ball path.** `simulator.ts` calls `pushService.notifyWicket(...)`
+  *after* the ball has been stored and broadcast, as `void …catch(...)`: it is never
+  awaited, so a push service having a bad day cannot sit between a wicket and the
+  people watching. `tests/push.test.ts` proves it with a sender that hangs — five
+  wicket deliveries, slowest ball still under 500 ms.
+- **Batched, with expiry handled.** Sends run through a worker pool of
+  `PUSH_CONCURRENCY = 10`. An endpoint that answers `404` or `410` is **deleted**, not
+  retried for ever; anything else is counted as a failure and left alone.
+
+---
+
+## 7. Rate limits shared across instances
+
+**File:** `src/services/rateLimiter.ts` (`SlidingWindowLimiter`, `RateLimiter`,
+`WINDOW_SCRIPT`, `chatLimiter`, `askLimiter`, `reactionLimiter`),
+`src/bus/redisClient.ts`. **Test:** `tests/rateLimiter.test.ts`.
+
+In-process, a limit is a sliding window of timestamps (`SlidingWindowLimiter`). That
+is correct on one instance and wrong on two: five messages on instance A plus five on
+instance B is ten, and the fan has beaten the limit by reconnecting.
+
+With `REDIS_URL` set, each window becomes one Redis **sorted set** per user per limit,
+`rl:<name>:<userId>`, scored by timestamp. One Lua script (`WINDOW_SCRIPT`) does the
+whole decision atomically: `ZREMRANGEBYSCORE` drops anything older than the window,
+`ZCARD` counts what is left, and only if there is room does it `ZADD` the new entry
+and `PEXPIRE` the key. It returns `{ allowed, remaining, retryAfterMs }`, so the 429
+can tell the fan exactly how long to wait.
+
+**Fail open, not closed.** If Redis errors, `RateLimiter.check` logs
+`rate limit: redis unavailable, using the local window` and falls back to the
+in-process window. A broken cache should slow abuse down, not lock everyone out.
+
+**Verified live:** two servers on 4001 and 4002 sharing one Redis, one fan alternating
+between them — messages 1–5 returned `201`, and the sixth, on the *other* instance,
+returned `429 rate_limited` with `retryAfterMs`.
+
+---
+
+## 8. What breaks first at 100,000 fans
+
+In order, with what I would actually change.
+
+**1. The single process holding the sockets.** 100,000 WebSockets on one Node process
+is roughly 5–10 GB of socket and buffer memory before any application state, and every
+ball is 100,000 writes from one event loop. The fan-out becomes the bottleneck long
+before memory does.
+*Change:* the frame is already serialised once per ball per format in `Hub.write`, so
+the next step is horizontal: many instances behind a load balancer with sticky
+sessions, Redis pub/sub distributing each ball to every instance, and a Redis lock
+electing the one instance that bowls. That path exists in this repo
+(`src/bus/eventBus.ts`, `src/bus/lock.ts`); at 5,000–10,000 sockets an instance it is 10–20
+instances — a capacity problem, not a redesign.
+
+**2. MongoDB replay reads.** Ball *writes* stay trivial (one document every 2.5 s).
+Replay reads do not: a mobile-network blip is tens of thousands of `seq > since`
+queries in a few seconds.
+*Change:* serve replay from an append-only in-memory cache of the last two overs per
+match (which covers almost every real reconnect), put `balls` behind a read replica,
+and serve older ranges as immutable CDN-cacheable JSON — a ball never changes once
+written, so it is perfectly cacheable.
+
+**3. The LLM.** Commentary is already one call per ball for the whole ground, which is
+the important part. The risk is the per-fan features: "Ask the match" at 1%
+engagement is 1,000 questions a minute.
+*Change:* cache Ask answers by `(matchId, normalised question, lastSeq)` so the same
+question inside one over is answered once, queue the rest with a visible position, and
+drop to the template answers under load — they are already correct, just plainer.
+
+**4. The inbound HTTP path, including reactions.** The fan-out side of Crowd Pulse is
+already flat (one message a second per match, whatever the attendance), so what breaks
+is the *inbound* side: tens of thousands of authenticated POSTs a second, each one
+currently re-reading its account.
+*Change:* verify the JWT without a database read, batch counter writes per instance
+before they reach Redis, and shard the rate-limit keys by user id.
+
+**5. Chat stops being one room.** At that size a single stream is unreadable as well
+as unservable.
+*Change:* shard by region or fan group, sample what is displayed, and keep the
+per-user window in Redis — which is now how it already works (section 7).
+
+**Why Crowd Pulse is counted rather than broadcast:** if every tap were a broadcast,
+100,000 fans tapping once a ball would be 100,000 inbound writes times 100,000
+outbound frames — 10¹⁰ sends a ball. That is not a tuning problem, it is a different
+architecture. Counting makes it one `INCR` per tap and one message a second, so the
+outbound cost is (sockets × 1/s) no matter how loud the ground gets.

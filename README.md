@@ -1,13 +1,12 @@
 # Krikbuzz Live
 
-A real-time cricket match centre. A simulator bowls a never-ending T20 match, every
-delivery is stored with a strictly increasing sequence number and pushed to every
-connected fan over a WebSocket, and fans can call the next over, chat, and ask
-questions that are answered only from the match's own data.
+**A live T20 match centre.** A simulator bowls a ball every 2.5 seconds; each delivery is stored with a strictly increasing `seq` and pushed to every connected fan over a WebSocket.
+**Nothing is lost and nothing arrives twice.** A fan who reconnects with `?since=<seq>` gets exactly the balls they missed, in order, and then a plain-English recap of the gap.
+**Every number is grounded.** Predictions, chat, Crowd Pulse and “Ask the match” all run off the stored balls — the AI only phrases facts that code computed, and is checked afterwards.
 
 - **Server** — Node 22+, TypeScript, Express, raw WebSockets (`ws`), MongoDB, optional Redis
 - **Web** — Next.js App Router, TypeScript, Tailwind, mobile first
-- **Tests** — Vitest and Supertest, 275 tests, plus a WebSocket load-test script
+- **Tests** — Vitest and Supertest, 310 tests, plus a WebSocket load-test script
 
 On top of the brief it also carries a live win probability with turning points, a
 "Kya chhoota?" recap for fans who reconnect, commentary in English, Hindi and
@@ -23,6 +22,39 @@ ground can tap, and private prediction leagues. See
 | API | _add the Render URL after deploying_ |
 | WebSocket | `wss://<render-url>/ws?matchId=demo&since=0` |
 | Health | `https://<render-url>/api/health` |
+| Readiness | `https://<render-url>/api/ready` |
+
+## How to evaluate in 5 minutes
+
+Open the web client and go to **`/match/demo`** — the match is already running, a ball
+every 2.5 seconds. Locally that is `http://localhost:3000/match/demo` after the three
+commands in [Running it locally](#running-it-locally).
+
+1. **Watch a ball land.** The score, the ball feed, the commentary and the
+   win-probability worm all move on their own. No refresh button anywhere.
+2. **Break the connection.** Switch Wi-Fi off for ten seconds, or go offline in
+   devtools. The header shows *Reconnecting*, then every missed ball arrives in order
+   and a **“Kya chhoota?”** recap of exactly that gap appears. Nothing is skipped and
+   nothing repeats — this is the piece worth looking at closely
+   ([how it works](docs/WALKTHROUGH.md#1-how-a-reconnecting-fan-gets-the-balls-they-missed)).
+3. **Sign in as the admin.** *Sign in* → `ADMIN_EMAIL` / `ADMIN_PASSWORD` (locally
+   `admin@krikbuzz.local` and the password in your `.env`). Simulator controls appear
+   on the match page: **Bowl one ball**, **Pause**, **Resume** — pause it and the feed
+   stops for everyone, which is the quickest proof the fan-out is real.
+4. **Call the over.** Pick a runs bucket for the next over; it locks on that over's
+   first ball and scores when the over ends. The leaderboard updates itself.
+5. **Tap a reaction** under the latest ball. The noise meter moves within a second.
+   Tap a different emoji — the count *moves*, it does not double.
+6. **Ask the match.** “Who is the top scorer?” is answered from the stored balls.
+   “Who will win the World Cup?” is refused, on purpose.
+7. **Turn on Data Saver** in the header and watch the “Data saved this match” line.
+   Same feed, about 68% fewer bytes.
+8. **Check the plumbing.** `GET /api/health` → `{"status":"ok"}`;
+   `GET /api/ready` → the Mongo (and Redis) checks the platform uses. `npm test` runs
+   **310 tests** in about 35 seconds.
+
+For the reasoning behind each feature, the exact files and the scaling answers, see
+**[docs/WALKTHROUGH.md](docs/WALKTHROUGH.md)**.
 
 ## Architecture
 
@@ -111,6 +143,7 @@ simulator controls on the match page.
 npm test                      # the whole suite, on an in-memory MongoDB
 npm run typecheck
 npm run loadtest -- --url ws://localhost:4000/ws --clients 50 --duration 60
+npm run llm:check             # one real call per AI feature; needs GROQ_API_KEY, never part of npm test
 ```
 
 ### Environment
@@ -125,9 +158,13 @@ Server (`.env`, see `.env.example` for the full list):
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | `admin@krikbuzz.local` | seeded on startup |
 | `BALL_INTERVAL_MS` | `2500` | at least one ball every 3 seconds |
 | `OVERS_PER_INNINGS` | `20` | |
-| `REDIS_URL` | empty | optional; everything works without it |
+| `JWT_EXPIRES_IN` | `7d` | token lifetime |
+| `CORS_ORIGIN` | `*` | set to the web client's URL in production; `*` is refused there |
+| `REDIS_URL` | empty | optional; pub/sub, the simulator lock, reaction counts and shared rate limits |
 | `GROQ_API_KEY` | empty | optional; every AI feature falls back without it |
 | `LLM_TIMEOUT_MS` | `2000` | after this, the fallback is used |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | empty | optional; wicket push alerts. `npx web-push generate-vapid-keys` |
+| `VAPID_SUBJECT` | `mailto:alerts@krikbuzz.local` | contact address sent with each push |
 
 Web (`web/.env.local`): `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_WS_URL`.
 
@@ -236,8 +273,8 @@ and the run rate is `runs / (legalBalls / 6)` to two decimals.
 
 ## Test and load-test results
 
-275 tests across 18 files, all passing (`npm test`) — the 146 the brief asks for,
-plus 129 for the features beyond it:
+310 tests across 20 files, all passing (`npm test`) — the 146 the brief asks for,
+plus 164 for the features beyond it and for the hardening:
 
 | File | Covers |
 | --- | --- |
@@ -259,61 +296,44 @@ plus 129 for the features beyond it:
 | `dataSaver.test.ts` | the compact encoding, the round trip, replay in lite mode, the bytes saved |
 | `pulse.test.ts` | the noise maths, one tap per fan per ball, the window, the allow-list, the rate limit, one message a second, Data Saver throttling, the ball path under 500 reactions |
 | `leagues.test.ts` | codes, create/join/leave, limits, owner powers, non-member 403s, league points matching the main board, the addressed push |
+| `push.test.ts` | subscribe and unsubscribe, the feature off without keys, a wicket sending and a dot ball not, expired endpoints removed, the ball path not delayed |
+| `hardening.test.ts` | `/api/health` and `/api/ready`, security headers, the CORS allow-list, body-size and JSON errors, no secrets or stack traces, the password rule, the production startup check, the shutdown message |
 
-Load test, 50 clients for 60 seconds against a local server at the default 2.5 s
-ball interval (Node 24.22, Windows 11, MongoDB 7 on the same machine):
+Load test, 50 clients for 60 seconds against a local server at the default 2.5 s ball
+interval (Node 24.22, Windows 11, MongoDB 7 and the simulator all on the same laptop).
+`--mode lite` runs the same test over the Data Saver encoding, which still delivers
+`type: "ball"` with an increasing integer `seq` and so is measured identically;
+`--react` signs up one fan per client and has every one of them tap a reaction on
+every ball. Four runs, same machine, same minute of the match:
+
+| run | p50 | p95 | p99 | max | over 1 s | missed / duplicate / out of order | reactions |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| normal | 6 ms | 10 ms | 14 ms | 14 ms | 0 | 0 / 0 / 0 | — |
+| Data Saver | 6 ms | 10 ms | 13 ms | 13 ms | 0 | 0 / 0 / 0 | — |
+| normal + 50 fans reacting | 42 ms | 102 ms | 129 ms | 137 ms | 0 | 0 / 0 / 0 | 1200 accepted, 0 rejected |
+| Data Saver + 50 fans reacting | 32 ms | 83 ms | 111 ms | 128 ms | 0 | 0 / 0 / 0 | 1150 accepted, 0 rejected |
+
+Every run ends `RESULT: pass`. The full output of the first one:
 
 ```
 mode                   full
 clients requested      50
 clients connected      50
-distinct balls         29
+distinct balls         118
 live deliveries        1200
-replayed on connect    250
-bytes received         1057100 (21142 a client)
+replayed on connect    4700
+bytes received         3078600 (61572 a client)
 latency p50            6 ms
-latency p95            16 ms
-latency p99            18 ms
-latency max            18 ms
-over 1000 ms           0
-missed balls           0
-duplicate balls        0
-out of order           0
-RESULT: pass
-```
-
-The same test in Data Saver mode (`--mode lite`), which still delivers `type: "ball"`
-with an increasing integer `seq`:
-
-```
-mode                   lite
-clients requested      50
-clients connected      50
-distinct balls         55
-live deliveries        1200
-replayed on connect    1550
-bytes received         558900 (11178 a client)
-latency p50            6 ms
-latency p95            11 ms
-latency p99            13 ms
+latency p95            10 ms
+latency p99            14 ms
 latency max            14 ms
 over 1000 ms           0
 missed balls           0
 duplicate balls        0
 out of order           0
+socket errors          0
 RESULT: pass
 ```
-
-With Crowd Pulse added, `--react` signs up one fan per client and every one of them
-taps a reaction on every ball. Four runs of 50 clients for 60 seconds, on the same
-machine, with the same zero on every correctness line:
-
-| run | p50 | p95 | p99 | max | over 1 s | missed / duplicate / out of order | reactions |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| normal | 11 ms | 21 ms | 23 ms | 24 ms | 0 | 0 / 0 / 0 | — |
-| normal + 50 fans reacting | 33 ms | 68 ms | 89 ms | 106 ms | 0 | 0 / 0 / 0 | 1200 accepted, 0 rejected |
-| Data Saver | 7 ms | 10 ms | 12 ms | 13 ms | 0 | 0 / 0 / 0 | — |
-| Data Saver + 50 fans reacting | 28 ms | 77 ms | 129 ms | 201 ms | 0 | 0 / 0 / 0 | 1200 accepted, 0 rejected |
 
 A tapping crowd costs tens of milliseconds, not seconds: 1,200 reactions in a minute
 is 50 authenticated POSTs landing at the same instant as each ball, each re-reading
@@ -335,6 +355,11 @@ first holding the simulator lock and the second running no simulator at all. Cli
 connected to the second instance received every ball the first one produced, in
 order and without duplicates, at a p50 of 7 ms — which only happens if the Redis
 fan-out is doing its job, since that instance bowls nothing itself.
+
+The shared rate limits were checked on the same pair: one fan posting chat messages
+alternately to `:4001` and `:4002` got `201` for messages one to five and **`429
+rate_limited` for the sixth**, from the instance that had only seen two of them. Both
+instances also answered `/api/ready` with `{"checks":{"mongo":"ok","redis":"ok"}}`.
 
 Note for PowerShell users: `npm run loadtest -- --url ...` loses the arguments,
 because PowerShell eats the `--`. Run `npx tsx scripts/loadtest.ts --url ...`
@@ -414,7 +439,7 @@ a second over the last ten seconds against the loudest this match has been, so i
 relative by design: after a huge spike a quiet over reads low, which is what a noise
 meter should do. Measured: with 50 fans tapping on every ball, **1,200 reactions
 accepted and nothing missed, duplicated or out of order**, and the ball fan-out still
-p95 68 ms against a one-second target.
+p95 102 ms against a one-second target.
 
 **Private prediction leagues.** A fan creates a league, shares a six-character code
 — from an alphabet with no `0`, `O`, `1` or `I` in it, because a code gets read down
@@ -518,7 +543,9 @@ answers under load — they are already correct, just plainer.
 
 Chat is the fourth, and the cheapest to fix: at that size it stops being one room.
 Shard it, sample what is displayed, and keep the per-user rate limit in Redis rather
-than in process memory.
+than in process memory — that last part is already done: with `REDIS_URL` set, every
+chat, ask and reaction window is a Redis sorted set trimmed by one Lua script, so five
+messages on one instance and one on another is still six against the limit.
 
 **Why reactions are aggregated and not fanned out.** Crowd Pulse is the one feature
 where the crowd itself is the load, so it is built the way the fan-out has to work at
@@ -542,10 +569,20 @@ the counter writes batched per instance before they reach Redis.
 
 **Server — Render.** `render.yaml` in this repo describes the web service and a Redis
 instance. Point it at the repository, then set `MONGODB_URI` (MongoDB Atlas),
-`ADMIN_EMAIL`, `ADMIN_PASSWORD`, `CORS_ORIGIN` (the Vercel URL) and optionally
-`GROQ_API_KEY`. The health check path is `/api/health`. Render passes WebSocket
+`JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `CORS_ORIGIN` (the Vercel URL), and
+optionally `GROQ_API_KEY`, `REDIS_URL` and the `VAPID_*` pair for wicket push. The
+readiness check path is `/api/ready`, which pings MongoDB (and Redis when configured);
+`/api/health` stays a bare `{"status":"ok"}` liveness probe. Render passes WebSocket
 upgrades through on the same URL, so no extra configuration is needed. A `Dockerfile`
 is included for Railway, Fly or any container host.
+
+In production the server **refuses to start** without `MONGODB_URI` and a real
+`JWT_SECRET`, or with `CORS_ORIGIN` left at `*`, and prints which one is missing
+rather than coming up half-configured (`assertProductionConfig` in
+`src/config/env.ts`). On `SIGTERM` it stops the simulator, tells every socket
+“The server is restarting…” and closes with code 1012 so clients reconnect with their
+own `since`, drains the commentary queue, releases the simulator lock and closes Mongo
+and Redis before exiting.
 
 **Web — Vercel.** Set the root directory to `web`, then `NEXT_PUBLIC_API_URL` to the
 server URL and `NEXT_PUBLIC_WS_URL` to the same host with `wss://` and the `/ws` path.
@@ -561,11 +598,33 @@ once.
 - **PWA.** A manifest and a service worker that keeps the app shell and the last
   scorecard readable offline; an offline visitor sees the last saved score marked
   as stale rather than an error.
-- **Wicket alerts.** The match page raises a notification on each wicket once
-  permission is granted. These are raised by the open page; waking a closed browser
-  would need the Web Push protocol and a VAPID key pair, which is not set up here.
+- **Wicket alerts, over real Web Push.** “Alert me on wickets” subscribes the browser
+  through the existing service worker (permission is asked inside the click, never on
+  load) and the server pushes a notification after each wicket has been broadcast —
+  never awaited, ten at a time, and an endpoint the push service has retired is
+  deleted rather than retried. Without `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` the
+  feature reports itself off with the reason, and the page falls back to raising the
+  notification itself while it is open.
 - **Voice input.** The "Ask the match" box uses the Web Speech API where the browser
   supports it.
 - **Accessibility.** Semantic landmarks, labels on every input, a visible focus ring,
   a skip link, keyboard-operable controls, and an `aria-live="polite"` region that
   announces each new ball.
+- **Production hardening.** `helmet` headers, a strict CORS allow-list built from
+  `CORS_ORIGIN`, a 64 KB body limit that answers `413 payload_too_large`, JWT expiry,
+  passwords of at least ten characters with a letter, a digit and four distinct
+  characters, and an error handler that returns a code and a message with no stack
+  trace, path or secret in it.
+- **A real-provider check.** `npm run llm:check` makes one real call per AI feature —
+  commentary in three languages, moderation on clean and abusive text, Ask on an
+  answerable and an unanswerable question, the recap and the innings summary — and
+  prints the output, whether the guardrail accepted it, and the latency. It needs
+  `GROQ_API_KEY`, says so plainly without one, and is never part of `npm test`.
+
+## Study notes
+
+**[docs/WALKTHROUGH.md](docs/WALKTHROUGH.md)** explains, in plain English and with the
+exact file and function for each: reconnect replay step by step, how the stats are
+kept honest, the win-probability model and its constants, the Data Saver encoding,
+Crowd Pulse aggregation, the wicket push path, the shared rate limits, and what breaks
+first at 100,000 fans.
