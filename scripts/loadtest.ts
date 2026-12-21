@@ -9,6 +9,9 @@
  *
  * `--mode lite` runs the same test over the Data Saver encoding, which keeps
  * `type: "ball"` and `seq` and so is measured exactly the same way.
+ *
+ * `--react` signs up one fan per client and has every one of them tap a reaction
+ * on every ball, to show that a tapping crowd does not slow the feed down.
  */
 import WebSocket from 'ws';
 
@@ -19,6 +22,7 @@ interface Options {
   matchId: string;
   since: number;
   mode: 'full' | 'lite';
+  react: boolean;
   quiet: boolean;
 }
 
@@ -30,6 +34,7 @@ function parseArgs(argv: string[]): Options {
     matchId: 'demo',
     since: 0,
     mode: 'full',
+    react: false,
     quiet: false,
   };
 
@@ -66,6 +71,9 @@ function parseArgs(argv: string[]): Options {
       case '--lite':
         options.mode = 'lite';
         break;
+      case '--react':
+        options.react = true;
+        break;
       case '--quiet':
         options.quiet = true;
         break;
@@ -84,6 +92,41 @@ function buildUrl(options: Options): string {
   return url.toString();
 }
 
+/** The REST base that matches the socket URL, for signup and reactions. */
+function httpBase(wsUrl: string): string {
+  const url = new URL(wsUrl);
+  url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:';
+  url.pathname = '';
+  url.search = '';
+  return url.toString().replace(/\/$/, '');
+}
+
+const REACTIONS = ['\u{1F525}', '\u{1F631}', '\u{1F44F}', '\u{1F602}', '\u{1F494}'];
+
+/** One throwaway fan per client, so each has its own reaction allowance. */
+async function signUpFans(base: string, count: number): Promise<(string | null)[]> {
+  const run = Math.random().toString(36).slice(2, 8);
+  const tokens: (string | null)[] = [];
+  for (let i = 0; i < count; i += 1) {
+    try {
+      const response = await fetch(`${base}/api/auth/signup`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          email: `loadtest-${run}-${i}@example.com`,
+          password: 'loadtest-password',
+          name: `Load fan ${i}`,
+        }),
+      });
+      const data = (await response.json()) as { token?: string };
+      tokens.push(data.token ?? null);
+    } catch {
+      tokens.push(null);
+    }
+  }
+  return tokens;
+}
+
 function percentile(sorted: number[], fraction: number): number {
   if (sorted.length === 0) return 0;
   const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(fraction * sorted.length) - 1));
@@ -99,6 +142,9 @@ interface ClientStats {
   bytes: number;
   connected: boolean;
   errors: string[];
+  token: string | null;
+  reactionsSent: number;
+  reactionsFailed: number;
 }
 
 interface BallMessage {
@@ -121,6 +167,11 @@ function sentAtOf(message: BallMessage): number {
 async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
   const target = buildUrl(options);
+  const base = httpBase(options.url);
+  const tokens = options.react ? await signUpFans(base, options.clients) : [];
+  if (options.react) {
+    console.log(`Reactions on: ${tokens.filter(Boolean).length}/${options.clients} fans signed up`);
+  }
 
   console.log(
     `Load test: ${options.clients} clients against ${target} for ${options.durationMs / 1000}s` +
@@ -140,6 +191,9 @@ async function main(): Promise<void> {
       bytes: 0,
       connected: false,
       errors: [],
+      token: tokens[i] ?? null,
+      reactionsSent: 0,
+      reactionsFailed: 0,
     };
     stats.push(clientStats);
 
@@ -176,6 +230,27 @@ async function main(): Promise<void> {
 
       const sentAt = sentAtOf(message);
       if (Number.isFinite(sentAt)) clientStats.latencies.push(receivedAt - sentAt);
+
+      // One tap per fan per ball, fired and forgotten: the point is to load the
+      // server while the next balls are going out.
+      if (options.react && clientStats.token && message.seq !== undefined) {
+        const emoji = REACTIONS[Math.floor(Math.random() * REACTIONS.length)] as string;
+        void fetch(`${base}/api/matches/${options.matchId}/react`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: `Bearer ${clientStats.token}`,
+          },
+          body: JSON.stringify({ seq: message.seq, emoji }),
+        })
+          .then((response) => {
+            if (response.ok) clientStats.reactionsSent += 1;
+            else clientStats.reactionsFailed += 1;
+          })
+          .catch(() => {
+            clientStats.reactionsFailed += 1;
+          });
+      }
     });
 
     socket.on('error', (err: Error) => clientStats.errors.push(err.message));
@@ -233,7 +308,7 @@ function report(stats: ClientStats[], options: Options): void {
   console.log('='.repeat(56));
   console.log('  Krikbuzz Live load test');
   console.log('='.repeat(56));
-  console.log(`  mode                   ${options.mode}`);
+  console.log(`  mode                   ${options.mode}${options.react ? ' + reactions' : ''}`);
   console.log(`  clients requested      ${options.clients}`);
   console.log(`  clients connected      ${connected}`);
   console.log(`  distinct balls         ${expectedSorted.length}`);
@@ -243,6 +318,12 @@ function report(stats: ClientStats[], options: Options): void {
   console.log(
     `  bytes received         ${bytes} (${Math.round(bytes / Math.max(1, connected))} a client)`,
   );
+  if (options.react) {
+    console.log(
+      `  reactions accepted     ${stats.reduce((sum, c) => sum + c.reactionsSent, 0)}` +
+        ` (rejected ${stats.reduce((sum, c) => sum + c.reactionsFailed, 0)})`,
+    );
+  }
   console.log('-'.repeat(56));
   console.log(`  latency p50            ${percentile(allLatencies, 0.5)} ms`);
   console.log(`  latency p95            ${percentile(allLatencies, 0.95)} ms`);

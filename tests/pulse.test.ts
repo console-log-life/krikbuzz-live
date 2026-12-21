@@ -19,12 +19,18 @@ import {
 import { PulseService, pulseService } from '../src/services/pulseService.js';
 import { reactionLimiter } from '../src/services/rateLimiter.js';
 import { ReactionTally } from '../src/models/reaction.js';
-import { Hub } from '../src/ws/hub.js';
+import { Hub, LITE_THROTTLE_MS } from '../src/ws/hub.js';
 import type { BallMessage, PulseMessage } from '../src/ws/messages.js';
 
 const [FIRE, SHOCK, CLAP, LAUGH, BROKEN] = REACTIONS;
 
 const app = createApp();
+
+/** Just enough of a socket for the hub: an OPEN readyState and a send buffer. */
+function fakeHubSocket() {
+  const sent: string[] = [];
+  return { readyState: 1, send: (data: string) => sent.push(data), close: () => undefined, sent };
+}
 
 beforeAll(async () => {
   await useTestDb();
@@ -285,13 +291,41 @@ describe('persistence', () => {
   });
 });
 
+describe('Data Saver', () => {
+  it('sends a Data Saver fan the pulse at most once every five seconds', () => {
+    const localHub = new Hub();
+    const lite = fakeHubSocket();
+    const full = fakeHubSocket();
+    const liteClient = localHub.register(lite as never, TEST_MATCH_ID, 0, { mode: 'lite' });
+    const fullClient = localHub.register(full as never, TEST_MATCH_ID, 0);
+    localHub.goLive(liteClient, []);
+    localHub.goLive(fullClient, []);
+
+    const pulse = (total: number): PulseMessage => ({
+      type: 'pulse',
+      matchId: TEST_MATCH_ID,
+      seq: 10,
+      counts: { [FIRE!]: total },
+      intensity: 40,
+      total,
+    });
+
+    for (let i = 1; i <= 4; i += 1) localHub.broadcastEvent(TEST_MATCH_ID, pulse(i));
+
+    // A normal fan gets every second; a Data Saver fan gets the first only.
+    expect(full.sent).toHaveLength(4);
+    expect(lite.sent).toHaveLength(1);
+
+    liteClient.throttledAt['pulse'] = Date.now() - LITE_THROTTLE_MS - 1;
+    localHub.broadcastEvent(TEST_MATCH_ID, pulse(5));
+    expect(lite.sent).toHaveLength(2);
+  });
+});
+
 describe('reactions never slow the ball path', () => {
   it('keeps every ball in order while a crowd of 50 is tapping', async () => {
     const localHub = new Hub();
-    const sockets = Array.from({ length: 50 }, () => {
-      const sent: string[] = [];
-      return { readyState: 1, send: (data: string) => sent.push(data), close: () => undefined, sent };
-    });
+    const sockets = Array.from({ length: 50 }, fakeHubSocket);
     const clients = sockets.map((socket) => localHub.register(socket as never, TEST_MATCH_ID, 0));
     for (const client of clients) localHub.goLive(client, []);
 

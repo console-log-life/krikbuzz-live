@@ -7,11 +7,12 @@ questions that are answered only from the match's own data.
 
 - **Server** — Node 22+, TypeScript, Express, raw WebSockets (`ws`), MongoDB, optional Redis
 - **Web** — Next.js App Router, TypeScript, Tailwind, mobile first
-- **Tests** — Vitest and Supertest, 234 tests, plus a WebSocket load-test script
+- **Tests** — Vitest and Supertest, 275 tests, plus a WebSocket load-test script
 
 On top of the brief it also carries a live win probability with turning points, a
 "Kya chhoota?" recap for fans who reconnect, commentary in English, Hindi and
-Hinglish, and a Data Saver mode that cuts the feed by about 68%. See
+Hinglish, a Data Saver mode that cuts the feed by about 68%, a Crowd Pulse the whole
+ground can tap, and private prediction leagues. See
 [Beyond the brief](#beyond-the-brief).
 
 ## Live links
@@ -38,18 +39,20 @@ flowchart LR
     WP["Win probability<br/>pure table + logistic"]
     CQ["Commentary queue<br/>en · hi · hinglish<br/>runs after the broadcast"]
     RC["Catch-up recap<br/>after replay, per socket"]
+    CP["Crowd Pulse<br/>counts taps, one message a second"]
+    LG["League boards<br/>after each over is scored"]
     BUS["Event bus"]
   end
 
   subgraph Data
-    MONGO[("MongoDB<br/>users · matches · balls · predictions<br/>chat · commentary · counters · win_probabilities")]
-    REDIS[("Redis (optional)<br/>pub/sub + simulator lock")]
+    MONGO[("MongoDB<br/>users · matches · balls · predictions · chat<br/>commentary · counters · win_probabilities<br/>reactions · leagues")]
+    REDIS[("Redis (optional)<br/>pub/sub · simulator lock · reaction counts")]
   end
 
   LLM["Groq<br/>commentary · moderation · Ask · summaries"]
 
-  W -- "REST: auth, balls, predictions, chat, ask<br/>win-probability, turning-points, catchup" --> API
-  W <-- "WS /ws?matchId&since&lang&mode<br/>ball · commentary · win_probability · catchup<br/>chat · leaderboard · over_end · innings_summary · data_usage" --> HUB
+  W -- "REST: auth, balls, predictions, chat, ask<br/>win-probability, turning-points, catchup<br/>react, pulse, leagues" --> API
+  W <-- "WS /ws?matchId&since&lang&mode&token<br/>ball · commentary · win_probability · catchup · pulse<br/>chat · leaderboard · league_leaderboard · over_end<br/>innings_summary · data_usage" --> HUB
   SIM -- "1. atomic seq, 2. store ball" --> MONGO
   SIM -- "3. publish" --> BUS
   BUS --> HUB
@@ -64,6 +67,13 @@ flowchart LR
   HUB -- "six or more balls replayed" --> RC
   RC --> LLM
   RC --> HUB
+  API -- "one tap, counted not broadcast" --> CP
+  CP -- "at most 1/s a match" --> HUB
+  CP --> REDIS
+  CP --> MONGO
+  SIM -- "7. after the over is scored" --> LG
+  LG --> MONGO
+  LG -- "addressed to members" --> BUS
   API --> MONGO
   API -- "tool output only" --> LLM
   HUB -- "replay on connect" --> MONGO
@@ -139,6 +149,16 @@ All errors share one shape: `{ "error": { "code": "...", "message": "..." } }`.
 | GET | `/api/matches/:id/win-probability?since=<seq>` | — | `{ "series": [...] }`, one reading per ball |
 | GET | `/api/matches/:id/turning-points` | — | the three largest swings, biggest first |
 | GET | `/api/matches/:id/catchup?since=<seq>` | — | the recap for a gap, or `{ "recap": null }` under six balls |
+| POST | `/api/matches/:id/react` | bearer | one tap: `400` off-list emoji, `409 reaction_window_closed`, `429` |
+| GET | `/api/matches/:id/pulse?seq=` | — | counts, top reactions and the noise reading for one ball |
+| POST | `/api/leagues` | bearer | `201 {league}` with a six-character join code |
+| POST | `/api/leagues/join` | bearer | `404` unknown code, `409 already_member`, `409 league_full` |
+| GET | `/api/leagues` | bearer | the caller's leagues |
+| GET | `/api/leagues/:id` | member | the league and its members, `403` for anyone else |
+| GET | `/api/leagues/:id/leaderboard?matchId=` | member | that league's standings |
+| PATCH | `/api/leagues/:id` | owner | rename, `403` for a member |
+| DELETE | `/api/leagues/:id/members/me` | bearer | leave |
+| DELETE | `/api/leagues/:id/members/:userId` | owner | remove a member |
 | POST | `/api/matches/:id/predictions` | bearer | `409 over_locked`, `409 prediction_exists` |
 | GET | `/api/matches/:id/predictions` | bearer | the caller's own calls |
 | GET | `/api/matches/:id/leaderboard` | — | points per fan |
@@ -153,11 +173,15 @@ the ball counter.
 
 ### WebSocket
 
-`GET /ws?matchId=demo&since=<seq>&lang=en&mode=full`
+`GET /ws?matchId=demo&since=<seq>&lang=en&mode=full&token=<jwt>`
 
-`lang` and `mode` are optional. `lang` is `en` (default), `hi` or `hinglish` and
-picks the language of the `commentary` messages that socket receives; `mode=lite`
-turns on Data Saver. A socket that leaves both out behaves exactly as it always did.
+`lang`, `mode` and `token` are all optional. `lang` is `en` (default), `hi` or
+`hinglish` and picks the language of the `commentary` messages that socket receives;
+`mode=lite` turns on Data Saver; `token` only lets the server address messages meant
+for one fan, such as a private league's standings, and a socket without one is never
+refused. A socket that leaves all three out behaves exactly as it always did. A
+client that would rather keep its token out of the URL can send
+`{"type":"auth","token":"…"}` once the socket is open instead.
 
 | Message | Carries |
 | --- | --- |
@@ -165,6 +189,8 @@ turns on Data Saver. A socket that leaves both out behaves exactly as it always 
 | `commentary` | `ballSeq`, `text`, `source`, `lang`, `notable` |
 | `win_probability` | the `seq` of the ball it describes, and both sides' chances |
 | `catchup` | the "Kya chhoota?" recap, to one socket after a long replay |
+| `pulse` | the crowd's reactions to the latest ball and the noise reading, at most once a second |
+| `league_leaderboard` | one private league's standings, to its connected members only |
 | `chat` | the stored message |
 | `leaderboard` | the full board, pushed after each over |
 | `over_end` | runs in the over and the bucket it fell into |
@@ -192,6 +218,12 @@ demo match restarts for ever under the id `demo`, each new cycle clears the prev
 game's predictions, so every match is a fresh contest and the leaderboard always
 describes the game on screen.
 
+`reactions` holds one document per ball, written once that ball leaves the
+three-ball reaction window and its counts can no longer change; while a ball is open
+its counts live in memory, or in Redis when `REDIS_URL` is set. `leagues` holds a
+name, a unique join code, an owner and a member list — and nothing else, because a
+league's points are always read from `predictions`.
+
 Chat and question rate limits are kept in process memory rather than in Redis. That
 is correct for one instance, and for several behind a load balancer with sticky
 sessions; see `src/services/rateLimiter.ts` for what a shared window would take.
@@ -204,8 +236,8 @@ and the run rate is `runs / (legalBalls / 6)` to two decimals.
 
 ## Test and load-test results
 
-234 tests across 16 files, all passing (`npm test`) — the 146 the brief asks for,
-plus 88 for the features beyond it:
+275 tests across 18 files, all passing (`npm test`) — the 146 the brief asks for,
+plus 129 for the features beyond it:
 
 | File | Covers |
 | --- | --- |
@@ -225,6 +257,8 @@ plus 88 for the features beyond it:
 | `catchup.test.ts` | the facts in a gap, the six-ball threshold, the guardrail, the message order |
 | `commentaryLang.test.ts` | templates in all three languages, only active languages generated, per-fan delivery |
 | `dataSaver.test.ts` | the compact encoding, the round trip, replay in lite mode, the bytes saved |
+| `pulse.test.ts` | the noise maths, one tap per fan per ball, the window, the allow-list, the rate limit, one message a second, Data Saver throttling, the ball path under 500 reactions |
+| `leagues.test.ts` | codes, create/join/leave, limits, owner powers, non-member 403s, league points matching the main board, the addressed push |
 
 Load test, 50 clients for 60 seconds against a local server at the default 2.5 s
 ball interval (Node 24.22, Windows 11, MongoDB 7 on the same machine):
@@ -270,6 +304,23 @@ out of order           0
 RESULT: pass
 ```
 
+With Crowd Pulse added, `--react` signs up one fan per client and every one of them
+taps a reaction on every ball. Four runs of 50 clients for 60 seconds, on the same
+machine, with the same zero on every correctness line:
+
+| run | p50 | p95 | p99 | max | over 1 s | missed / duplicate / out of order | reactions |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| normal | 11 ms | 21 ms | 23 ms | 24 ms | 0 | 0 / 0 / 0 | — |
+| normal + 50 fans reacting | 33 ms | 68 ms | 89 ms | 106 ms | 0 | 0 / 0 / 0 | 1200 accepted, 0 rejected |
+| Data Saver | 7 ms | 10 ms | 12 ms | 13 ms | 0 | 0 / 0 / 0 | — |
+| Data Saver + 50 fans reacting | 28 ms | 77 ms | 129 ms | 201 ms | 0 | 0 / 0 / 0 | 1200 accepted, 0 rejected |
+
+A tapping crowd costs tens of milliseconds, not seconds: 1,200 reactions in a minute
+is 50 authenticated POSTs landing at the same instant as each ball, each re-reading
+its account, on the same laptop that is running the database and the simulator. The
+fan-out itself is untouched, because reactions never go out one by one — the crowd
+is one `pulse` message a second whatever the size of the ground.
+
 To compare the two fairly, 25 clients of each mode were then run at once from the
 same `since`, so both saw the same 25 live balls and no replay: 19,527 bytes a
 client in normal mode against 6,231 in Data Saver, **68.1% less**, with p95 at 8 ms
@@ -291,7 +342,7 @@ instead.
 
 ## Beyond the brief
 
-Four features were added on top of the assignment. None of them changes an existing
+Six features were added on top of the assignment. None of them changes an existing
 endpoint, the `ball` message or its `seq`, and none of them runs before a ball is
 broadcast: every one is either a pure calculation after the fact or opt-in through a
 new endpoint, a new query parameter or a new message type.
@@ -345,6 +396,41 @@ commentary and win probability included, 25 clients of each mode watching the sa
 balls received 19,527 bytes against 6,231, **68.1% less**. The server counts the bytes
 it sends and what they would have cost in full, and the page shows "Data saved this
 match: X KB (Y%)".
+
+**Crowd Pulse.** Fans tap one of five reactions on the ball they just watched, and
+everyone sees a stadium noise meter and the counts under each ball. The expensive way
+to build this is to broadcast every tap; this does the opposite. A tap is an HTTP
+`POST` that updates a counter, and the crowd goes out as a single `pulse` message
+**at most once a second per match**, whether ten people are tapping or ten thousand
+— the cost of the crowd is set by the clock, not by its size (Data Saver sockets get
+it once every five seconds). Only the last three balls are open, one reaction per fan
+per ball (changing it moves the vote rather than adding one), ten taps per ten
+seconds, and only the five listed emoji; everything else is a `400`, a `409` or a
+`429`. Counts live in memory on one instance and in Redis when `REDIS_URL` is set
+(`HINCRBY` for the tallies, a fan-to-emoji hash so a changed vote cannot double, and
+a per-second counter so the meter measures the whole crowd), and a ball's final
+counts are written to `reactions` once it leaves the window. `intensity` is reactions
+a second over the last ten seconds against the loudest this match has been, so it is
+relative by design: after a huge spike a quiet over reads low, which is what a noise
+meter should do. Measured: with 50 fans tapping on every ball, **1,200 reactions
+accepted and nothing missed, duplicated or out of order**, and the ball fan-out still
+p95 68 ms against a one-second target.
+
+**Private prediction leagues.** A fan creates a league, shares a six-character code
+— from an alphabet with no `0`, `O`, `1` or `I` in it, because a code gets read down
+a phone — and friends who join see a leaderboard of just their group. There are no
+new predictions and no second scoring path: a league's standings are the **same
+scored predictions as the main game**, aggregated once for the whole match and then
+filtered to each league's members in memory, so one aggregation serves every league
+and a fan's points cannot differ between the two boards. After each over is scored,
+each affected league's standings are pushed to its connected members and to nobody
+else; the addressing travels in the bus envelope rather than in the payload, so no
+client is ever told who else is in a league. Membership is checked on every endpoint
+(`403` otherwise), a league holds at most 50 members and a fan may be in at most 10,
+the owner can rename and remove, and an owner who leaves hands the league to whoever
+joined first — the last member out deletes it rather than leaving an orphan. 22 tests
+cover it, including one that asserts a fan's league points equal their main-board
+points for the same match.
 
 ## How a reconnecting fan gets the balls they missed
 
@@ -433,6 +519,24 @@ answers under load — they are already correct, just plainer.
 Chat is the fourth, and the cheapest to fix: at that size it stops being one room.
 Shard it, sample what is displayed, and keep the per-user rate limit in Redis rather
 than in process memory.
+
+**Why reactions are aggregated and not fanned out.** Crowd Pulse is the one feature
+where the crowd itself is the load, so it is built the way the fan-out has to work at
+that size. If each tap were broadcast, 100,000 fans tapping once a ball would mean
+100,000 inbound writes multiplied by 100,000 outbound frames — 10,000,000,000 sends a
+ball, which is not a tuning problem but a different architecture. Counting instead
+turns it into one `INCR` per tap and **one message a second per match**, so the
+outbound cost is fixed at (sockets × 1 per second) no matter how loud the ground
+gets, and a fan who taps sees their own count immediately from the POST's own
+response rather than waiting for the broadcast. The same reasoning sets the rest of
+the shape: the inbound side is bounded by a ten-per-ten-seconds limit and a
+three-ball window, so the counters a match needs are tiny and short-lived; the
+tallies live in Redis so instances count one crowd rather than several; and the
+meter's reading is derived from a per-second counter instead of a list of every
+reaction, so memory does not grow with attendance. What would break first is the
+inbound HTTP path, not the fan-out — at 100,000 fans that is tens of thousands of
+authenticated POSTs a second, which wants a token check without a database read and
+the counter writes batched per instance before they reach Redis.
 
 ## Deploying
 
