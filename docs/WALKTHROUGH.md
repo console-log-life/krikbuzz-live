@@ -380,8 +380,11 @@ outbound cost is (sockets × 1/s) no matter how loud the ground gets.
 - **The browser tests follow the behaviour, not the markup.** They go through roles
   and labels (`getByRole('region', { name: 'Fan chat' })`), which means they double as
   an accessibility check: if a landmark loses its label the test stops finding it.
-  The reconnect test is the one worth reading — it drops the network for nine seconds
-  with CDP, then asserts both the missed balls and the "Kya chhoota?" card.
+  The reconnect test is the one worth reading. `context.setOffline` turned out to be
+  no use - Chromium keeps an established WebSocket flowing through it, and the test was
+  passing on a recap the server sends to *any* client that connects with `since=0` - so
+  it now closes the socket from inside the page and sends the retries nowhere. The
+  server log shows what that buys: `client synced ... since=1844, replayed=16`.
 - **One ball a second under test.** `BALL_INTERVAL_MS=1000` in the Playwright env, so
   an over is six seconds: a prediction can be made, locked and scored inside one test
   without any of it being slow. The simulator is the only thing that changes; the
@@ -389,6 +392,14 @@ outbound cost is (sockets × 1/s) no matter how loud the ground gets.
 - **The screenshots are taken, not drawn.** `e2e/screenshots.spec.ts` runs the same
   flows at 390 px and 1280 px and writes the images in `docs/screenshots/`, on its own
   config so an ordinary `npm run e2e` never rewrites them.
+- **The audit changed the product, not the score.** Lighthouse's accessibility pass
+  found two things worth fixing - filled green controls that read 3.7:1 against their
+  text, and reaction buttons whose accessible name did not contain the count they
+  show - and its layout-shift trace found a scoreboard skeleton that was half the
+  height of the real card. The performance trace found something better: every page
+  load was replaying the whole match over the socket, because the socket opened before
+  the first state read and therefore asked for `since=0`. That is also why a fan who
+  had just opened the page was being shown a recap of balls they never missed.
 - **`npm run demo` is the reviewer's path.** Containers up, API up, wait for the
   simulator to actually bowl, seed four fans with predictions, chat, reactions and a
   league, then the web client — because a match centre with an empty chat and an empty

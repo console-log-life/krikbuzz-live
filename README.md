@@ -8,7 +8,7 @@
 
 - **Server** — Node 22+, TypeScript, Express, raw WebSockets (`ws`), MongoDB, optional Redis
 - **Web** — Next.js App Router, TypeScript, Tailwind, mobile first
-- **Tests** — Vitest and Supertest, 317 tests, plus a WebSocket load-test script
+- **Tests** — Vitest and Supertest, 319 tests, plus a WebSocket load-test script
 
 On top of the brief it also carries a live win probability with turning points, a
 "Kya chhoota?" recap for fans who reconnect, commentary in English, Hindi and
@@ -25,6 +25,19 @@ ground can tap, and private prediction leagues. See
 | WebSocket | `wss://<render-url>/ws?matchId=demo&since=0` |
 | Health | `https://<render-url>/api/health` |
 | Readiness | `https://<render-url>/api/ready` |
+
+## What it looks like
+
+Taken from the running app by `npm run shots`, not drawn: the same Playwright setup
+as the tests, at 390 px and 1280 px ([`e2e/screenshots.spec.ts`](e2e/screenshots.spec.ts)).
+
+| The match centre, mobile | Crowd Pulse and the ball feed | Data Saver on |
+| --- | --- | --- |
+| ![The match centre on a phone](docs/screenshots/mobile-match.png) | ![Crowd Pulse and the ball-by-ball feed](docs/screenshots/mobile-pulse.png) | ![Data Saver, with the bytes saved](docs/screenshots/mobile-data-saver.png) |
+
+| Chat and Ask the match | The match centre, desktop | The operations page |
+| --- | --- | --- |
+| ![Fan chat and a grounded answer](docs/screenshots/mobile-chat-ask.png) | ![The match centre on a laptop](docs/screenshots/desktop-match.png) | ![The admin operations page](docs/screenshots/desktop-admin.png) |
 
 ## How to evaluate in 5 minutes
 
@@ -53,7 +66,7 @@ commands in [Running it locally](#running-it-locally).
    Same feed, about 68% fewer bytes.
 8. **Check the plumbing.** `GET /api/health` → `{"status":"ok"}`;
    `GET /api/ready` → the Mongo (and Redis) checks the platform uses. `npm test` runs
-   **317 tests** in about 35 seconds.
+   **319 tests** in about 45 seconds, and `npm run e2e` another ten in a real browser.
 
 For the reasoning behind each feature, the exact files and the scaling answers, see
 **[docs/WALKTHROUGH.md](docs/WALKTHROUGH.md)**.
@@ -256,6 +269,7 @@ All errors share one shape: `{ "error": { "code": "...", "message": "..." } }`.
 | GET | `/api/matches/:id` | — | one match |
 | GET | `/api/matches/:id/state` | — | scoreboard, batters, bowlers, `lastSeq` |
 | GET | `/api/matches/:id/balls?since=<seq>` | — | `{ "balls": [...] }`, seq ascending |
+| GET | `/api/matches/:id/balls?latest=1&limit=30` | — | the *last* 30 balls, still ascending: what a page that has just opened asks for |
 | GET | `/api/matches/:id/commentary?since=<seq>&lang=` | — | stored lines; `lang` is `en` (default), `hi` or `hinglish` |
 | GET | `/api/matches/:id/win-probability?since=<seq>` | — | `{ "series": [...] }`, one reading per ball |
 | GET | `/api/matches/:id/turning-points` | — | the three largest swings, biggest first |
@@ -347,8 +361,8 @@ and the run rate is `runs / (legalBalls / 6)` to two decimals.
 
 ## Test and load-test results
 
-317 tests across 21 files, all passing (`npm test`) — the 146 the brief asks for,
-plus 171 for the features beyond it and for the hardening:
+319 tests across 21 files, all passing (`npm test`) — the 146 the brief asks for,
+plus 173 for the features beyond it and for the hardening:
 
 | File | Covers |
 | --- | --- |
@@ -760,8 +774,9 @@ npm run e2e:ui                       # watch them run
 
 What they check, in a browser: the scoreboard moving on its own with no refresh;
 switching commentary language and keeping the feed; turning Data Saver on and still
-receiving balls; **going offline for nine seconds and coming back to every missed ball
-and a “Kya chhoota?” recap**; signing up, chatting, being refused for abuse, calling an
+receiving balls; **losing the connection for ten seconds of match and coming back to
+every missed ball and a “Kya chhoota?” recap**; signing up, chatting, being refused for
+abuse, calling an
 over and seeing the call locked when that over starts, asking a question that is
 answered from the match and one that is refused; tapping a reaction and watching the
 crowd meter; creating a league and having a second browser join it with the code; the
@@ -769,10 +784,76 @@ admin pausing and restarting the match from `/admin`; and a fan being kept out o
 `/admin`.
 
 They run against the match at **one ball a second** (`playwright.config.ts`) so an over
-takes six seconds, which is what makes the prediction-lock and nine-seconds-offline
-tests quick. `NEXT_PUBLIC_*` values are compiled into the bundle, so `npm run e2e`
+takes six seconds, which is what makes the prediction-lock and reconnect tests quick.
+The reconnect test does not use `context.setOffline`: Chromium keeps an established
+WebSocket flowing through it, so the test closes the socket from the page and sends the
+retries nowhere instead — a real gap, and the server log shows the reconnect replaying
+sixteen balls. `NEXT_PUBLIC_*` values are compiled into the bundle, so `npm run e2e`
 rebuilds the client for the test port first — that is all `scripts/buildE2eWeb.mjs`
 does. Run `npm run build --prefix web` afterwards to point it back at port 4000.
+
+## Accessibility and how it measures
+
+Lighthouse, mobile preset, against the production build of `/match/demo` with the match
+live and a ball every 2.5 seconds. Same laptop as everywhere else in this README — a
+12th-gen i5-1235U with 7.7 GB of RAM, most of it already spoken for — and Lighthouse's
+mobile preset throttles the CPU 4× on top of that, so the run-to-run spread is wide.
+Five consecutive runs:
+
+| run | Performance | Accessibility | Best practices | SEO | FCP | LCP | TBT | CLS |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 91 | 100 | 100 | 90 | 0.9 s | 2.0 s | 350 ms | 0.02 |
+| 2 | 84 | 100 | 100 | 90 | 0.9 s | 2.1 s | 580 ms | 0.00 |
+| 3 | 76 | 100 | 100 | 90 | 0.8 s | 2.3 s | 1,000 ms | 0.05 |
+| 4 | 75 | 100 | 100 | 90 | 0.8 s | 2.3 s | 1,140 ms | 0.05 |
+| 5 | 79 | 100 | 100 | 90 | 0.8 s | 2.2 s | 850 ms | 0.00 |
+| **median** | **79** | **100** | **100** | **90** | 0.8 s | 2.2 s | 850 ms | 0.02 |
+
+**Accessibility and Best practices are at 100 and stay there. Performance is not: the
+median is 79, with 91 on the quietest run.** Everything in that score but total
+blocking time is comfortably green — first paint 0.8 s, layout shift 0.02 — and the
+blocking time is React hydrating a client-rendered match page under a 4× CPU
+throttle on a machine with about 700 MB free. It is the one number this round did not
+get to 90, and the honest answer for it is architectural rather than a tweak: render
+the scoreboard and the first overs on the server and hydrate the live parts only,
+which is a bigger change than this round is for.
+
+What the audit did change, all of it measured before and after:
+
+- **Dark-mode contrast.** White on `pitch-500` reads 3.7:1 and black on it 4.2:1 —
+  both fail AA for body text. Every filled green control is now `pitch-600` with white
+  (7.1:1), the four and six chips in the feed are `pitch-700` and `pitch-600`, and the
+  green used for *text* is a new `pitch-300` (9.9:1 on the page background) rather than
+  `pitch-500` at 3.6:1. Accessibility 97 → 100.
+- **Reaction buttons.** Their accessible name now carries the count they show
+  ("React with fire, 3 so far"), so the name and the visible label agree.
+- **Layout shift.** The scoreboard skeleton is the shape of the real card rather than
+  two short bars, the win-probability chart keeps its height in every state, and the
+  status line reserves its width. CLS 0.18 → 0.02.
+- **Hydration.** The panels that are not the match — leaderboard, leagues, Ask, chat —
+  mount on the first idle callback ([`web/lib/useIdle.ts`](web/lib/useIdle.ts)), so the
+  score, the worm and the ball feed become interactive in their own, shorter task.
+- **Bytes.** The API now gzips its JSON (`compression`): a match of commentary goes
+  from 22 KB to 2.8 KB, and the three loads a page makes from 49 KB to about 8 KB. The
+  WebSocket is deliberately left uncompressed — per-message deflate would cost CPU on
+  every ball for every socket, which is exactly what the ramp measured as the ceiling.
+- **A page that has just opened asks for the last 30 balls**, not the first 30
+  (`?latest=1`), and the socket now opens only once that read is back, so it asks for
+  `since=<the seq it already has>`. Before this, every page load replayed the *whole
+  match* over the socket and a brand-new visitor was shown a "Kya chhoota?" recap of
+  balls they had never missed.
+- **Reduced motion.** `prefers-reduced-motion: reduce` stops the pulsing live dot, the
+  loading shimmer and the probability-bar transitions; everything they signal is in the
+  text beside them.
+
+Checked by hand at 360 px, in the same browser: the loading skeletons, the empty states
+(no leagues, no predictions, an empty worm), the error states with their retry, and the
+reconnecting banner. Every control is reachable and operable from the keyboard, the
+skip link is the first stop, and each panel is a labelled landmark — which is also how
+the Playwright tests find them, so a landmark that loses its name fails the build.
+
+SEO reads 90 because Next streams the document's `<meta name="description">` in with
+the body rather than in the first `<head>` flush; the tag is there in the HTML.
 
 ## Continuous integration
 
