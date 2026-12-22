@@ -674,6 +674,35 @@ inbound HTTP path, not the fan-out — at 100,000 fans that is tens of thousands
 authenticated POSTs a second, which wants a token check without a database read and
 the counter writes batched per instance before they reach Redis.
 
+## End-to-end tests
+
+Ten Playwright tests drive a real Chromium against the real server and the real web
+client — no mocks anywhere. They start both servers themselves; the only thing that has
+to be running already is MongoDB.
+
+```bash
+docker compose up -d                 # or any mongod on 127.0.0.1:27017
+npm run e2e                          # builds the client for the test ports, then runs
+npm run e2e:only                     # skip the rebuild
+npm run e2e:ui                       # watch them run
+```
+
+What they check, in a browser: the scoreboard moving on its own with no refresh;
+switching commentary language and keeping the feed; turning Data Saver on and still
+receiving balls; **going offline for nine seconds and coming back to every missed ball
+and a “Kya chhoota?” recap**; signing up, chatting, being refused for abuse, calling an
+over and seeing the call locked when that over starts, asking a question that is
+answered from the match and one that is refused; tapping a reaction and watching the
+crowd meter; creating a league and having a second browser join it with the code; the
+admin pausing and restarting the match from `/admin`; and a fan being kept out of
+`/admin`.
+
+They run against the match at **one ball a second** (`playwright.config.ts`) so an over
+takes six seconds, which is what makes the prediction-lock and nine-seconds-offline
+tests quick. `NEXT_PUBLIC_*` values are compiled into the bundle, so `npm run e2e`
+rebuilds the client for the test port first — that is all `scripts/buildE2eWeb.mjs`
+does. Run `npm run build --prefix web` afterwards to point it back at port 4000.
+
 ## Continuous integration
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull
@@ -684,9 +713,13 @@ then **run a 50-client load test against it for 20 seconds** — which fails the
 a single ball is missed, duplicated, delivered out of order or late by more than a
 second.
 
-Two things keep it quick. A `mongo:7` service container stands in for the in-memory
+A second job runs the Playwright tests in headless Chromium, with the browser cached
+between runs and the HTML report kept as an artifact when something fails.
+
+Three things keep it quick. A `mongo:7` service container stands in for the in-memory
 MongoDB (`MONGODB_TEST_URI` tells the suite to use it, so no 100 MB binary is
-downloaded on every run), and a new push cancels the run before it on the same branch.
+downloaded on every run), the two jobs run in parallel, and a new push cancels the run
+before it on the same branch.
 
 The badge above points at `OWNER/krikbuzz-live`; change `OWNER` to the GitHub account
 once the repository is pushed.

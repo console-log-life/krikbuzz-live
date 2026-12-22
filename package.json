@@ -16,7 +16,11 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "loadtest": "tsx scripts/loadtest.ts",
     "llm:check": "tsx scripts/llmCheck.ts",
-    "ramp": "tsx scripts/ramp.ts"
+    "ramp": "tsx scripts/ramp.ts",
+    "e2e": "npm run e2e:build && playwright test",
+    "e2e:build": "node scripts/buildE2eWeb.mjs",
+    "e2e:only": "playwright test",
+    "e2e:ui": "playwright test --ui"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
@@ -32,6 +36,7 @@
     "zod": "^3.24.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/bcryptjs": "^2.4.6",
     "@types/cors": "^2.8.17",
     "@types/express": "^4.17.21",

@@ -10,3 +10,6 @@ web/.next/
 web/node_modules/
 web/out/
 *.tsbuildinfo
+test-results/
+playwright-report/
+blob-report/
