@@ -53,6 +53,17 @@ describe('hardening headers', () => {
     const response = await request(app).get('/api/health');
     expect(response.headers['cross-origin-resource-policy']).toBe('cross-origin');
   });
+
+  it('offers compression on JSON responses', async () => {
+    // A match of commentary is about 22 KB of JSON and gzips to under 3 KB,
+    // which is most of what a phone downloads when the page opens. Anything
+    // under a kilobyte is sent as it is - gzip would make it bigger - so what
+    // is asserted here is that the negotiation happens at all.
+    const response = await request(app)
+      .get('/api/matches/does-not-matter/commentary?since=0')
+      .set('Accept-Encoding', 'gzip');
+    expect(response.headers['vary']).toMatch(/accept-encoding/i);
+  });
 });
 
 describe('CORS from CORS_ORIGIN', () => {

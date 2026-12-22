@@ -1,5 +1,6 @@
 import express, { type Express } from 'express';
 import cors from 'cors';
+import compression from 'compression';
 import helmet from 'helmet';
 import { env } from './config/env.js';
 import { logger } from './util/logger.js';
@@ -66,6 +67,11 @@ export function createApp(): Express {
   );
 
   app.use(cors(corsOptions()));
+
+  // The scoreboard, the worm and a match of commentary are all JSON, and they
+  // compress about five to one. The WebSocket is deliberately left alone:
+  // per-message deflate costs CPU on every ball for every socket.
+  app.use(compression());
   // Bearer tokens only, no cookies, and nothing this API accepts is large.
   app.use(express.json({ limit: '64kb' }));
 
