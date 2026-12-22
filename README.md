@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-[![CI](https://github.com/OWNER/krikbuzz-live/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/krikbuzz-live/actions/workflows/ci.yml)
+[![CI](https://github.com/console-log-life/krikbuzz-live/actions/workflows/ci.yml/badge.svg)](https://github.com/console-log-life/krikbuzz-live/actions/workflows/ci.yml)
 
 **A live T20 match centre.** A simulator bowls a ball every 2.5 seconds; each delivery is stored with a strictly increasing `seq` and pushed to every connected fan over a WebSocket.
 **Nothing is lost and nothing arrives twice.** A fan who reconnects with `?since=<seq>` gets exactly the balls they missed, in order, and then a plain-English recap of the gap.
@@ -874,7 +874,7 @@ MongoDB (`MONGODB_TEST_URI` tells the suite to use it, so no 100 MB binary is
 downloaded on every run), the two jobs run in parallel, and a new push cancels the run
 before it on the same branch.
 
-The badge above points at `OWNER/krikbuzz-live`; change `OWNER` to the GitHub account
+The badge above points at `console-log-life/krikbuzz-live`; change `OWNER` to the GitHub account
 once the repository is pushed.
 
 ## Watching it run
