@@ -259,7 +259,7 @@ export interface MetricsSnapshot {
     backpressureSkips: number;
     slowSocketsClosed: number;
   };
-  replay: { connects: number; balls: MetricsSample };
+  replay: { connects: number; ballsTotal: number; balls: MetricsSample };
   llm: Record<
     string,
     { calls: number; llm: number; fallback: number; timeout: number; latency: MetricsSample }

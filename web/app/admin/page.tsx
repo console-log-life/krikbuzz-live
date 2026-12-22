@@ -210,7 +210,7 @@ export default function AdminPage() {
             </h2>
             <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <Stat label="Connects" value={String(snapshot.replay.connects)} />
-              <Stat label="Balls replayed" value={String(snapshot.replay.balls.count)} />
+              <Stat label="Balls replayed" value={String(snapshot.replay.ballsTotal)} />
               <Stat label="Mean a connect" value={String(snapshot.replay.balls.mean)} />
               <Stat label="Largest" value={String(snapshot.replay.balls.max)} />
             </dl>

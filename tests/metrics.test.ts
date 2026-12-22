@@ -84,6 +84,12 @@ describe('GET /api/metrics', () => {
       slowSocketsClosed: expect.any(Number),
     });
     expect(body['balls']?.['fanoutMs']).toMatchObject({ p50: expect.any(Number), p95: expect.any(Number) });
+    // The total is a counter of its own: the ring behind the mean and the
+    // largest only keeps the last 500 reconnects.
+    expect(body['replay']).toMatchObject({
+      connects: expect.any(Number),
+      ballsTotal: expect.any(Number),
+    });
     expect(body['process']).toMatchObject({
       rssMb: expect.any(Number),
       heapUsedMb: expect.any(Number),

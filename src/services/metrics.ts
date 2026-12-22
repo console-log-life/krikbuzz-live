@@ -130,7 +130,7 @@ export interface MetricsSnapshot {
     backpressureSkips: number;
     slowSocketsClosed: number;
   };
-  replay: { connects: number; balls: ReturnType<Samples['summary']> };
+  replay: { connects: number; ballsTotal: number; balls: ReturnType<Samples['summary']> };
   llm: Record<string, LlmFeatureCounts>;
   moderation: { checked: number; blocked: number };
   rateLimits: Record<string, number>;
@@ -165,6 +165,8 @@ class MetricsRegistry {
   backpressureSkips = 0;
   slowSocketsClosed = 0;
   replayConnects = 0;
+
+  replayBallsTotal = 0;
   moderationChecked = 0;
   moderationBlocked = 0;
   pushSent = 0;
@@ -217,6 +219,9 @@ class MetricsRegistry {
 
   recordReplay(balls: number): void {
     this.replayConnects += 1;
+    this.replayBallsTotal += balls;
+    // The ring keeps the last 500 for the percentiles; the total is its own
+    // counter so it still reads true after the 501st reconnect.
     this.replayBalls.push(balls);
   }
 
@@ -296,7 +301,11 @@ class MetricsRegistry {
         backpressureSkips: this.backpressureSkips,
         slowSocketsClosed: this.slowSocketsClosed,
       },
-      replay: { connects: this.replayConnects, balls: this.replayBalls.summary() },
+      replay: {
+        connects: this.replayConnects,
+        ballsTotal: this.replayBallsTotal,
+        balls: this.replayBalls.summary(),
+      },
       llm,
       moderation: { checked: this.moderationChecked, blocked: this.moderationBlocked },
       rateLimits: Object.fromEntries(this.rateLimitRejections),
@@ -319,6 +328,7 @@ class MetricsRegistry {
     this.backpressureSkips = 0;
     this.slowSocketsClosed = 0;
     this.replayConnects = 0;
+    this.replayBallsTotal = 0;
     this.moderationChecked = 0;
     this.moderationBlocked = 0;
     this.pushSent = 0;
