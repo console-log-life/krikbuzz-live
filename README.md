@@ -8,7 +8,7 @@
 
 - **Server** — Node 22+, TypeScript, Express, raw WebSockets (`ws`), MongoDB, optional Redis
 - **Web** — Next.js App Router, TypeScript, Tailwind, mobile first
-- **Tests** — Vitest and Supertest, 310 tests, plus a WebSocket load-test script
+- **Tests** — Vitest and Supertest, 317 tests, plus a WebSocket load-test script
 
 On top of the brief it also carries a live win probability with turning points, a
 "Kya chhoota?" recap for fans who reconnect, commentary in English, Hindi and
@@ -53,7 +53,7 @@ commands in [Running it locally](#running-it-locally).
    Same feed, about 68% fewer bytes.
 8. **Check the plumbing.** `GET /api/health` → `{"status":"ok"}`;
    `GET /api/ready` → the Mongo (and Redis) checks the platform uses. `npm test` runs
-   **310 tests** in about 35 seconds.
+   **317 tests** in about 35 seconds.
 
 For the reasoning behind each feature, the exact files and the scaling answers, see
 **[docs/WALKTHROUGH.md](docs/WALKTHROUGH.md)**.
@@ -118,7 +118,78 @@ atomic `$inc`, stores the ball, broadcasts it, and only then works out the win
 probability and queues the commentary. The catch-up recap is built after the replay
 and the buffered flush, so it can never sit between a ball and the fan.
 
+## Design decisions and trade-offs
+
+**Raw `ws`, not Socket.IO.** The whole contract is one JSON frame per ball with an
+integer `seq`, and catch-up is a query parameter — none of which needs rooms,
+acknowledgements or a fallback transport. `ws` also lets the hub encode a ball
+*once* and hand the same buffer to every socket, which is most of the fan-out cost
+([measured below](#where-it-actually-breaks)). The trade-off is that reconnect
+back-off, heartbeats and per-socket backpressure are mine to write; they are about
+120 lines in `src/ws/` and `web/lib/useMatchSocket.ts`.
+
+**MongoDB.** A ball is a self-contained document that is written once and never
+updated, which is the shape Mongo is best at, and `{ matchId, cycle, seq }` with a
+unique index gives both the ordering and the duplicate protection for free. Postgres
+would have given stronger guarantees across collections, but nothing here needs a
+multi-row transaction, and the scoreboard is a fold over the balls rather than a
+join.
+
+**`seq` plus replay, not acknowledgements.** Acks cost a round trip per ball per fan
+and still need a buffer for the fan who vanished mid-ack. A monotonic `seq` moves the
+bookkeeping to the client — it remembers the last one it saw and asks for
+`?since=<seq>`, and the server answers from the balls it has already stored. Recovery
+is then the same code path as a cold load, so there is one thing to get right instead
+of two. The cost is that a fan who is offline for an hour replays an hour of balls;
+the replay is capped and the client buffers live frames while it catches up.
+
+**Tools and a number check for the AI, not a prompt.** Every AI feature is given
+figures that code computed — the scoreboard, the fall of wickets, the turning
+points — and is asked only to phrase them. Then `guardrail.ts` pulls every number out
+of the answer and refuses it if the number is not in the facts it was given, so a
+hallucinated strike rate becomes a template answer rather than a wrong one. The
+trade-off is range: anything outside the supplied facts is refused, which is why
+"who will win the World Cup?" gets a polite no.
+
+**Redis is optional, not assumed.** One process needs no broker, so the default
+development path has one fewer thing to install; with `REDIS_URL` set, the same code
+fans out across instances, holds the simulator lock, counts reactions and shares the
+rate limits. Keeping both paths alive costs a branch in four services and a second
+set of tests.
+
+**At 10× (about 3,000 fans a match) I would change almost nothing.** That is one
+process on the hardware I measured on — 12% of a core, 142 MB, 69 ms p95 — so the
+work would be operational: two instances behind a load balancer with Redis already
+wired in, the metrics endpoint scraped rather than eyeballed, and MongoDB on a
+managed replica set.
+
+**At 100× (about 30,000 fans) the shape changes.** Fan-out leaves the API process:
+balls go to a small pool of socket gateways that hold nothing but connections and the
+last few overs, the gateways get the ball from Redis (or NATS) rather than from the
+database, and replay is served from a per-match ring in memory with Mongo as the cold
+path. Commentary and win probability move onto a worker so a slow model can never sit
+in front of a ball, and the client's `since` becomes a cheap cursor into the ring
+rather than a database query. The piece I would not change is the contract: `seq`
+plus `?since=` is what makes any of that safe to re-shard.
+
 ## Running it locally
+
+One command, if Docker is running:
+
+```bash
+npm install
+npm run demo
+```
+
+`npm run demo` brings up Mongo and Redis with Docker (skipping either one that is
+already listening), starts the API, waits until the simulator is actually bowling,
+fills the match with four fans — predictions on an upcoming over, chat messages,
+reactions and a private league — then starts the web client and prints the URLs and
+the logins. Ctrl-C stops the API and the web client; `docker compose down` puts the
+containers away. It writes a `.env` with a fresh `JWT_SECRET` the first time, and
+never touches one that already exists.
+
+Or the three steps by hand:
 
 ```bash
 # 1. MongoDB (and Redis, if you want to try two instances)
@@ -276,8 +347,8 @@ and the run rate is `runs / (legalBalls / 6)` to two decimals.
 
 ## Test and load-test results
 
-310 tests across 20 files, all passing (`npm test`) — the 146 the brief asks for,
-plus 164 for the features beyond it and for the hardening:
+317 tests across 21 files, all passing (`npm test`) — the 146 the brief asks for,
+plus 171 for the features beyond it and for the hardening:
 
 | File | Covers |
 | --- | --- |

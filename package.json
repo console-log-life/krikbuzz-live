@@ -20,7 +20,9 @@
     "e2e": "npm run e2e:build && playwright test",
     "e2e:build": "node scripts/buildE2eWeb.mjs",
     "e2e:only": "playwright test",
-    "e2e:ui": "playwright test --ui"
+    "e2e:ui": "playwright test --ui",
+    "shots": "playwright test -c playwright.shots.config.ts",
+    "demo": "node scripts/demo.mjs"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

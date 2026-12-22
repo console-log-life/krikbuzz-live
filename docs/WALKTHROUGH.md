@@ -11,7 +11,8 @@ Contents: [reconnect replay](#1-how-a-reconnecting-fan-gets-the-balls-they-misse
 [wicket push](#6-wicket-alerts-over-web-push) ·
 [shared rate limits](#7-rate-limits-shared-across-instances) ·
 [what is measured](#8-what-the-server-reports-about-itself) ·
-[100,000 fans](#9-what-breaks-first-at-100000-fans)
+[100,000 fans](#9-what-breaks-first-at-100000-fans) ·
+[what proves it](#10-what-proves-it-still-works)
 
 ---
 
@@ -356,3 +357,39 @@ per-user window in Redis — which is now how it already works (section 7).
 outbound frames — 10¹⁰ sends a ball. That is not a tuning problem, it is a different
 architecture. Counting makes it one `INCR` per tap and one message a second, so the
 outbound cost is (sockets × 1/s) no matter how loud the ground gets.
+
+---
+
+## 10. What proves it still works
+
+**Files:** `.github/workflows/ci.yml`, `playwright.config.ts`, `e2e/match.spec.ts`,
+`e2e/screenshots.spec.ts`, `scripts/demo.mjs`, `scripts/ramp.ts`,
+`scripts/rampChart.ts`, `tests/helpers/globalSetup.ts`.
+
+- **Three layers, deliberately.** Vitest covers the units and the HTTP contract
+  against an in-memory MongoDB; Playwright drives a real Chromium against the real
+  server and the built client; the ramp script measures the thing neither can — what
+  happens at 1,000 sockets. Each layer is cheap enough to run at its own frequency:
+  the first two on every push, the third by hand before a claim about capacity.
+- **CI runs the same commands a reviewer would.** Install, typecheck both packages,
+  the whole suite, build both, then start the built server and put 50 clients on it
+  for 20 seconds — so a change that passes the tests but breaks the real socket path
+  still fails. `tests/helpers/globalSetup.ts` honours `MONGODB_TEST_URI`, which is how
+  the same suite runs against the `mongo:7` service container instead of downloading a
+  binary on every run.
+- **The browser tests follow the behaviour, not the markup.** They go through roles
+  and labels (`getByRole('region', { name: 'Fan chat' })`), which means they double as
+  an accessibility check: if a landmark loses its label the test stops finding it.
+  The reconnect test is the one worth reading — it drops the network for nine seconds
+  with CDP, then asserts both the missed balls and the "Kya chhoota?" card.
+- **One ball a second under test.** `BALL_INTERVAL_MS=1000` in the Playwright env, so
+  an over is six seconds: a prediction can be made, locked and scored inside one test
+  without any of it being slow. The simulator is the only thing that changes; the
+  contract the tests assert against is the shipped one.
+- **The screenshots are taken, not drawn.** `e2e/screenshots.spec.ts` runs the same
+  flows at 390 px and 1280 px and writes the images in `docs/screenshots/`, on its own
+  config so an ordinary `npm run e2e` never rewrites them.
+- **`npm run demo` is the reviewer's path.** Containers up, API up, wait for the
+  simulator to actually bowl, seed four fans with predictions, chat, reactions and a
+  league, then the web client — because a match centre with an empty chat and an empty
+  leaderboard demonstrates none of the things worth looking at.
