@@ -42,8 +42,9 @@ as the tests, at 390 px and 1280 px ([`e2e/screenshots.spec.ts`](e2e/screenshots
 ## How to evaluate in 5 minutes
 
 Open the web client and go to **`/match/demo`** — the match is already running, a ball
-every 2.5 seconds. Locally that is `http://localhost:3000/match/demo` after the three
-commands in [Running it locally](#running-it-locally).
+every 2.5 seconds. Locally that is `npm run demo`, which brings up the databases, the
+API and the client and fills the match with a few fans, then
+`http://localhost:3000/match/demo` ([the longer way](#running-it-locally)).
 
 1. **Watch a ball land.** The score, the ball feed, the commentary and the
    win-probability worm all move on their own. No refresh button anywhere.
