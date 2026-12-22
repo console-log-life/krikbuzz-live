@@ -15,6 +15,21 @@ export async function ballsSince(
   return docs.map(toBallPayload);
 }
 
+/**
+ * The most recent `limit` balls, in ascending seq order.
+ *
+ * What a page that has just opened wants: `ballsSince(id, 0, 30)` would give it
+ * the *first* thirty balls of the match, which is the one thing nobody is
+ * looking at.
+ */
+export async function latestBalls(matchId: string, limit = 30): Promise<BallPayload[]> {
+  const docs = await Ball.find({ matchId })
+    .sort({ seq: -1 })
+    .limit(limit)
+    .lean();
+  return docs.reverse().map(toBallPayload);
+}
+
 export async function latestSeq(matchId: string): Promise<number> {
   const doc = await Ball.findOne({ matchId }).sort({ seq: -1 }).select({ seq: 1 }).lean();
   return doc?.seq ?? 0;

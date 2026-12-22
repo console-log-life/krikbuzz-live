@@ -4,6 +4,7 @@ import { use } from 'react';
 import Link from 'next/link';
 import { useMatchFeed } from '@/lib/useMatchFeed';
 import { usePreference } from '@/lib/usePreference';
+import { useIdle } from '@/lib/useIdle';
 import { useAuth } from '@/lib/auth';
 import { LANGUAGES, type DataMode, type Lang } from '@/lib/types';
 import { Scoreboard } from '@/components/Scoreboard';
@@ -28,6 +29,7 @@ export default function MatchCentrePage({ params }: { params: Promise<{ id: stri
   const { id } = use(params);
   const [lang, setLang, langReady] = usePreference<Lang>('lang', 'en', LANGUAGES);
   const [mode, setMode, modeReady] = usePreference<DataMode>('mode', 'full', MODES);
+  const sideReady = useIdle();
   const { token } = useAuth();
   const feed = useMatchFeed(id, { lang, mode, token });
 
@@ -71,16 +73,6 @@ export default function MatchCentrePage({ params }: { params: Promise<{ id: stri
 
       <InstallAndAlerts lastBall={feed.balls[feed.balls.length - 1]} matchId={id} />
 
-      <FeedSettings
-        lang={lang}
-        onLangChange={setLang}
-        mode={mode}
-        onModeChange={setMode}
-        usage={feed.dataUsage}
-        ready={langReady && modeReady}
-        reconnecting={feed.status !== 'live'}
-      />
-
       <Scoreboard state={feed.state} />
 
       <WinProbability
@@ -90,6 +82,16 @@ export default function MatchCentrePage({ params }: { params: Promise<{ id: stri
         secondBattingTeam={secondBattingTeam}
         loading={feed.loading}
         error={feed.error}
+      />
+
+      <FeedSettings
+        lang={lang}
+        onLangChange={setLang}
+        mode={mode}
+        onModeChange={setMode}
+        usage={feed.dataUsage}
+        ready={langReady && modeReady}
+        reconnecting={feed.status !== 'live'}
       />
 
       {feed.inningsSummary && (
@@ -142,17 +144,29 @@ export default function MatchCentrePage({ params }: { params: Promise<{ id: stri
           />
         </div>
 
+        {/* The rooms around the match wait for the first quiet moment, so the
+            score and the feed are usable while they mount. */}
         <div className="space-y-4">
-          <TurningPoints
-            points={feed.turningPoints}
-            loading={feed.loading}
-            error={feed.turningPointsError}
-            onRefresh={feed.refreshTurningPoints}
-          />
-          <Leaderboard rows={feed.leaderboard} loading={feed.loading} />
-          <MatchLeagues matchId={id} boards={feed.leagueBoards} />
-          <AskBox matchId={id} />
-          <ChatPanel matchId={id} messages={feed.chat} loading={feed.loading} />
+          {sideReady ? (
+            <>
+              <TurningPoints
+                points={feed.turningPoints}
+                loading={feed.loading}
+                error={feed.turningPointsError}
+                onRefresh={feed.refreshTurningPoints}
+              />
+              <Leaderboard rows={feed.leaderboard} loading={feed.loading} />
+              <MatchLeagues matchId={id} boards={feed.leagueBoards} />
+              <AskBox matchId={id} />
+              <ChatPanel matchId={id} messages={feed.chat} loading={feed.loading} />
+            </>
+          ) : (
+            <div className="card" aria-busy="true" aria-label="Side panels loading">
+              <div className="skeleton h-5 w-32" />
+              <div className="skeleton mt-3 h-4 w-full" />
+              <div className="skeleton mt-2 h-4 w-3/4" />
+            </div>
+          )}
         </div>
       </div>
 

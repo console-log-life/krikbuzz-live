@@ -145,6 +145,14 @@ describe('GET /api/matches/:id/balls', () => {
     expect(response.body.balls.map((ball: { seq: number }) => ball.seq)).toEqual([1, 2, 3, 4]);
   });
 
+  it('returns the most recent balls with `latest`, still in ascending order', async () => {
+    // What a page that has just opened asks for: the last two balls, not the
+    // first two. `since` is ignored in this mode.
+    const response = await request(app).get(`/api/matches/${TEST_MATCH_ID}/balls?latest=1&limit=2`);
+    expect(response.status).toBe(200);
+    expect(response.body.balls.map((ball: { seq: number }) => ball.seq)).toEqual([3, 4]);
+  });
+
   it('returns an empty list once the client is up to date', async () => {
     const response = await request(app).get(`/api/matches/${TEST_MATCH_ID}/balls?since=4`);
     expect(response.body.balls).toEqual([]);

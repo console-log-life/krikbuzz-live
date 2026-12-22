@@ -4,7 +4,7 @@ import { asyncHandler } from '../util/async.js';
 import { requireAdmin, requireAuth } from '../middleware/auth.js';
 import { Match } from '../models/match.js';
 import { Commentary } from '../models/commentary.js';
-import { ballsSince, latestSeq } from '../services/ballService.js';
+import { ballsSince, latestBalls, latestSeq } from '../services/ballService.js';
 import { loadMatchStats } from '../services/statsService.js';
 import {
   createPrediction,
@@ -162,7 +162,12 @@ matchesRouter.get(
     const limitRaw = Number(req.query['limit'] ?? 200);
     const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(limitRaw, 1), 500) : 200;
 
-    const balls = await ballsSince(id, since > 0 ? Math.floor(since) : 0, limit);
+    // `latest=1` is for a page that has just opened: the last `limit` balls
+    // rather than the first ones after `since`.
+    const latest = req.query['latest'] === '1' || req.query['latest'] === 'true';
+    const balls = latest
+      ? await latestBalls(id, limit)
+      : await ballsSince(id, since > 0 ? Math.floor(since) : 0, limit);
     res.json({ balls });
   }),
 );

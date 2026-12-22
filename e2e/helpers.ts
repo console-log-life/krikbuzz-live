@@ -24,11 +24,20 @@ export async function signUp(page: Page, name: string): Promise<string> {
   return email;
 }
 
-/** Opens the match centre and waits for the feed to go live. */
+/**
+ * Opens the match centre and waits for the feed to go live *with a ball in it*.
+ *
+ * A server that has just started resets the match, so for the first couple of
+ * seconds the page is correctly live on ball #0. Waiting for the first ball
+ * keeps every test that follows from racing the simulator.
+ */
 export async function openMatch(page: Page): Promise<void> {
   await page.goto(`/match/${MATCH_ID}`);
   await expect(page.getByRole('region', { name: 'Scoreboard' })).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Live' }).first()).toBeVisible();
+  await expect
+    .poll(async () => currentSeq(page), { timeout: 30_000, message: 'waiting for the first ball' })
+    .toBeGreaterThan(0);
 }
 
 /** The ball number in the connection status line, which only ever grows. */

@@ -55,21 +55,50 @@ test.describe('the match centre', () => {
     await expect(settings).toContainText(/Switching|Data saved|Measuring/);
   });
 
-  test('replays what a fan missed while offline, with a recap', async ({ page, context }) => {
+  test('replays what a fan missed while offline, with a recap', async ({ page }) => {
+    // Chromium keeps an established WebSocket flowing when the context is set
+    // offline, so a dropped connection is simulated the only way that is
+    // faithful from the page's side: the socket is closed and the next ones are
+    // sent nowhere, exactly as a phone that has walked into a lift behaves. The
+    // app's own code is untouched.
+    await page.addInitScript(`
+      (() => {
+        const Native = window.WebSocket;
+        window.__sockets = [];
+        window.__blockWs = false;
+        const Patched = function (url, protocols) {
+          const socket = new Native(window.__blockWs ? 'ws://127.0.0.1:9/blocked' : url, protocols);
+          window.__sockets.push(socket);
+          return socket;
+        };
+        Patched.prototype = Native.prototype;
+        Patched.CONNECTING = Native.CONNECTING;
+        Patched.OPEN = Native.OPEN;
+        Patched.CLOSING = Native.CLOSING;
+        Patched.CLOSED = Native.CLOSED;
+        window.WebSocket = Patched;
+      })();
+    `);
+
     await openMatch(page);
     const seqBefore = await currentSeq(page);
 
-    // Six or more missed balls is what earns a recap, and a ball a second means
-    // nine seconds is comfortably past that.
-    await context.setOffline(true);
+    // The lift doors close: the live socket dies and every retry goes nowhere.
+    await page.evaluate(`
+      window.__blockWs = true;
+      window.__sockets[window.__sockets.length - 1].close();
+    `);
     await expect
       .poll(async () => (await page.getByRole('status').allTextContents()).join(' '), {
         timeout: 30_000,
         message: 'waiting for the connection to be reported as lost',
       })
       .toMatch(/Reconnecting|Offline/);
-    await page.waitForTimeout(9_000);
-    await context.setOffline(false);
+
+    // Ten seconds of match go by without them - at a ball a second, well past
+    // the six balls that earn a recap.
+    await page.waitForTimeout(10_000);
+    await page.evaluate('window.__blockWs = false;');
 
     // Everything missed arrives in order, so the counter jumps by at least the gap.
     await expect
@@ -80,6 +109,9 @@ test.describe('the match centre', () => {
     await expect(recap).toBeVisible({ timeout: 30_000 });
     await expect(recap).toContainText('Kya chhoota?');
     await expect(recap).toContainText(/ball|run|wicket/i);
+
+    // And the feed is simply live again afterwards.
+    await expect(page.getByRole('status').filter({ hasText: 'Live' }).first()).toBeVisible();
   });
 });
 
@@ -96,6 +128,8 @@ test.describe('signed in', () => {
     await chat.getByLabel('Your message').fill(message);
     await chat.getByRole('button', { name: 'Send' }).click();
     await expect(chat).toContainText(message);
+    // Once, not twice: the history fetch and the broadcast can both carry it.
+    await expect(chat.getByText(message)).toHaveCount(1);
 
     // 2. Abuse is refused, with the server's own reason.
     await chat.getByLabel('Your message').fill('you are a complete idiot, what shit a delivery');

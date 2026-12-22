@@ -43,10 +43,12 @@ export interface InningsSummary {
   score: Score;
 }
 
-const MAX_FEED = 60;
+/** Shown in the ball feed, and asked for on load: five overs of history is
+ * what a fan scrolls, and every row costs layout on a phone. */
+const MAX_FEED = 30;
 /** The worm keeps the whole match; a T20 is at most a few hundred points. */
 const MAX_SERIES = 600;
-const MAX_CHAT = 60;
+const MAX_CHAT = 30;
 /** Backoff schedule for reconnects, in milliseconds. */
 const BACKOFF = [1_000, 2_000, 4_000, 8_000, 15_000];
 
@@ -116,6 +118,9 @@ export function useMatchFeed(matchId: string, options: MatchFeedOptions = {}): M
   const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
   const [state, setState] = useState<MatchState | null>(null);
   const [lastSeq, setLastSeq] = useState(0);
+  // The socket waits for the first state read, so it can ask for the balls
+  // after the ones already on the page instead of asking for all of them.
+  const [seeded, setSeeded] = useState(false);
   const [overEnd, setOverEnd] = useState<OverEnd | null>(null);
   const [inningsSummary, setInningsSummary] = useState<InningsSummary | null>(null);
   const [recap, setRecap] = useState<CatchupRecap | null>(null);
@@ -186,7 +191,7 @@ export function useMatchFeed(matchId: string, options: MatchFeedOptions = {}): M
 
     Promise.all([
       api.state(matchId),
-      api.balls(matchId, 0),
+      api.balls(matchId, 0, MAX_FEED, true),
       api.chatHistory(matchId),
       api.leaderboard(matchId),
       api.winProbability(matchId, 0),
@@ -219,11 +224,14 @@ export function useMatchFeed(matchId: string, options: MatchFeedOptions = {}): M
           setReactions({ [pulseResult.pulse.seq]: pulseResult.pulse.counts });
         }
         setLoading(false);
+        setSeeded(true);
       })
       .catch((err: Error) => {
         if (cancelled) return;
         setError(err.message);
         setLoading(false);
+        // Even with no state to start from, the fan gets the live feed.
+        setSeeded(true);
       });
 
     return () => {
@@ -257,6 +265,10 @@ export function useMatchFeed(matchId: string, options: MatchFeedOptions = {}): M
 
   // The socket, with exponential backoff on reconnect.
   useEffect(() => {
+    // Opening before the first read would mean `since=0`: the server would
+    // replay the whole match over the socket and the fan would be told what
+    // they "missed" on a page they have only just opened.
+    if (!seeded) return;
     closedRef.current = false;
     liteRef.current = { matchId, roster: [], teams: ['', ''] };
 
@@ -318,9 +330,14 @@ export function useMatchFeed(matchId: string, options: MatchFeedOptions = {}): M
             break;
           }
           case 'chat':
-            setChat((previous) =>
-              [...previous, message['message'] as ChatMessage].slice(-MAX_CHAT),
-            );
+            setChat((previous) => {
+              const incoming = message['message'] as ChatMessage;
+              // The history fetch and this broadcast can both carry the same
+              // message when one arrives while the other is in flight, so the
+              // id decides - the same way the ball feed and the worm do it.
+              if (previous.some((existing) => existing.id === incoming.id)) return previous;
+              return [...previous, incoming].slice(-MAX_CHAT);
+            });
             break;
           case 'catchup':
             setRecap({
@@ -442,7 +459,7 @@ export function useMatchFeed(matchId: string, options: MatchFeedOptions = {}): M
       socketRef.current?.close();
       socketRef.current = null;
     };
-  }, [matchId, lang, mode, token, applyBall, refreshTurningPoints]);
+  }, [matchId, lang, mode, token, seeded, applyBall, refreshTurningPoints]);
 
   const winCurrent = useMemo(
     () => (winSeries.length > 0 ? (winSeries[winSeries.length - 1] as WinProbabilityPoint) : null),

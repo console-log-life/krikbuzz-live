@@ -86,8 +86,10 @@ export const api = {
 
   state: (id: string) => request<MatchState>(`/api/matches/${id}/state`),
 
-  balls: (id: string, since = 0) =>
-    request<{ balls: Ball[] }>(`/api/matches/${id}/balls?since=${since}&limit=60`),
+  balls: (id: string, since = 0, limit = 30, latest = false) =>
+    request<{ balls: Ball[] }>(
+      `/api/matches/${id}/balls?since=${since}&limit=${limit}${latest ? '&latest=1' : ''}`,
+    ),
 
   commentary: (id: string, since = 0, lang: Lang = 'en') =>
     request<{ commentary: CommentaryLine[]; lang: Lang }>(
