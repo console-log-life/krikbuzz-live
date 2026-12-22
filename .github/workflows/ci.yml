@@ -1,0 +1,99 @@
+# Every push and pull request: typecheck, test, build, and prove the live feed
+# still delivers under 50 clients. Kept deliberately short - the whole job is
+# meant to finish in a few minutes, so it is worth waiting for.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# A new push supersedes the run before it on the same branch.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Typecheck, test, build, load test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # The suite uses the service container instead of downloading an in-memory
+      # MongoDB binary on every run.
+      MONGODB_TEST_URI: mongodb://127.0.0.1:27017/krikbuzz_ci
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+
+      - name: Install server dependencies
+        run: npm ci
+
+      - name: Install web dependencies
+        run: npm ci --prefix web
+
+      - name: Typecheck the server
+        run: npm run typecheck
+
+      - name: Typecheck the web client
+        run: npx tsc --noEmit
+        working-directory: web
+
+      - name: Test
+        run: npm test
+
+      - name: Build the server
+        run: npm run build
+
+      - name: Build the web client
+        run: npm run build --prefix web
+        env:
+          NEXT_PUBLIC_API_URL: http://localhost:4000
+          NEXT_PUBLIC_WS_URL: ws://localhost:4000/ws
+
+      - name: Start the server
+        run: |
+          node dist/index.js > server.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:4000/api/health > /dev/null; then
+              echo "server up after ${i}s"; exit 0
+            fi
+            sleep 1
+          done
+          echo "server did not start"; cat server.log; exit 1
+        env:
+          PORT: 4000
+          MONGODB_URI: mongodb://127.0.0.1:27017/krikbuzz_ci_live
+          JWT_SECRET: ci-only-secret-value-change-me
+          ADMIN_PASSWORD: ci-admin-password-1
+          BALL_INTERVAL_MS: 1000
+          LOG_LEVEL: warn
+
+      - name: Readiness check
+        run: curl -sf http://localhost:4000/api/ready | tee /dev/stderr | grep -q '"status":"ready"'
+
+      - name: Load test, 50 clients
+        run: npx tsx scripts/loadtest.ts --url ws://localhost:4000/ws --clients 50 --duration 20 --quiet
+
+      - name: Server log
+        if: always()
+        run: tail -40 server.log || true

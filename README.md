@@ -1,5 +1,7 @@
 # Krikbuzz Live
 
+[![CI](https://github.com/OWNER/krikbuzz-live/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/krikbuzz-live/actions/workflows/ci.yml)
+
 **A live T20 match centre.** A simulator bowls a ball every 2.5 seconds; each delivery is stored with a strictly increasing `seq` and pushed to every connected fan over a WebSocket.
 **Nothing is lost and nothing arrives twice.** A fan who reconnects with `?since=<seq>` gets exactly the balls they missed, in order, and then a plain-English recap of the gap.
 **Every number is grounded.** Predictions, chat, Crowd Pulse and “Ask the match” all run off the stored balls — the AI only phrases facts that code computed, and is checked afterwards.
@@ -671,6 +673,23 @@ reaction, so memory does not grow with attendance. What would break first is the
 inbound HTTP path, not the fan-out — at 100,000 fans that is tens of thousands of
 authenticated POSTs a second, which wants a token check without a database read and
 the counter writes batched per instance before they reach Redis.
+
+## Continuous integration
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull
+request and does, in one job: `npm ci` for both packages (with the npm cache keyed on
+both lockfiles), typecheck the server, typecheck the web client, run the whole test
+suite, build both, start the built server, check `/api/health` and `/api/ready`, and
+then **run a 50-client load test against it for 20 seconds** — which fails the build if
+a single ball is missed, duplicated, delivered out of order or late by more than a
+second.
+
+Two things keep it quick. A `mongo:7` service container stands in for the in-memory
+MongoDB (`MONGODB_TEST_URI` tells the suite to use it, so no 100 MB binary is
+downloaded on every run), and a new push cancels the run before it on the same branch.
+
+The badge above points at `OWNER/krikbuzz-live`; change `OWNER` to the GitHub account
+once the repository is pushed.
 
 ## Watching it run
 
