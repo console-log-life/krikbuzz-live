@@ -99,12 +99,12 @@ export default function LoginPage() {
             onChange={(event) => setPassword(event.target.value)}
             autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
             required
-            minLength={mode === 'signup' ? 8 : 1}
+            minLength={mode === 'signup' ? 10 : 1}
             aria-describedby={mode === 'signup' ? 'password-help' : undefined}
           />
           {mode === 'signup' && (
-            <p id="password-help" className="mt-1 text-xs text-white/45">
-              At least 8 characters.
+            <p id="password-help" className="mt-1 text-xs text-white/60">
+              At least 10 characters, with a letter and a number.
             </p>
           )}
         </div>
@@ -124,7 +124,7 @@ export default function LoginPage() {
         {mode === 'login' ? 'No account yet?' : 'Already have an account?'}{' '}
         <button
           type="button"
-          className="font-semibold text-pitch-500 underline"
+          className="font-semibold text-pitch-300 underline"
           onClick={() => {
             setMode(mode === 'login' ? 'signup' : 'login');
             setError(null);

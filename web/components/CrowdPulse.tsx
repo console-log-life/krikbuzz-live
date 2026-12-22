@@ -78,7 +78,7 @@ export function CrowdPulse({ matchId, pulse, latestBall, loading, onLocalPulse }
         <h2 className="text-sm font-semibold uppercase tracking-wide text-white/60">
           Crowd pulse
         </h2>
-        <span className="text-xs text-white/40 tabular-nums">
+        <span className="text-xs text-white/60 tabular-nums">
           {pulse ? `${pulse.total} on this ball` : ''}
         </span>
       </div>
@@ -98,7 +98,7 @@ export function CrowdPulse({ matchId, pulse, latestBall, loading, onLocalPulse }
           style={{ width: meterWidth(intensity) }}
         />
       </div>
-      <p className="mt-1 text-xs text-white/40" role="status">
+      <p className="mt-1 text-xs text-white/60" role="status">
         {loading ? 'Reading the crowd\u2026' : `${noiseLabel(intensity)} \u00b7 ${intensity}/100`}
       </p>
 

@@ -68,7 +68,7 @@ export function WinProbability({
         <h2 className="text-sm font-semibold uppercase tracking-wide text-white/60">
           Win probability
         </h2>
-        <p className="text-xs text-white/40">from the score, overs left and wickets in hand</p>
+        <p className="text-xs text-white/60">from the score, overs left and wickets in hand</p>
       </div>
 
       {error ? (
@@ -125,7 +125,7 @@ export function WinProbability({
               vectorEffect="non-scaling-stroke"
             />
           </svg>
-          <p className="mt-1 text-xs text-white/45">
+          <p className="mt-1 text-xs text-white/60">
             Line: {firstBattingTeam ?? 'the side batting first'}
             {inningsBreakX !== null ? ' · the upright marks the innings break' : ''}
           </p>

@@ -30,6 +30,8 @@ const serverEnv = {
 
 export default defineConfig({
   testDir: './e2e',
+  // The screenshot run has its own config; see playwright.shots.config.ts.
+  testIgnore: /screenshots\.spec\.ts/,
   // One worker: the tests share one live match, and a prediction or a chat
   // message from another worker would be another test's surprise.
   workers: 1,
@@ -57,8 +59,12 @@ export default defineConfig({
       env: serverEnv,
     },
     {
-      // The built client, on its own port so a dev server on 3000 can stay up.
-      command: `npx next start -p ${WEB_PORT}`,
+      // The client on its own port, so a dev server on 3000 can stay up. Normally
+      // the built client; E2E_WEB_DEV=1 runs the dev server instead, which is how
+      // the screenshots get taken on a machine too small for a production build.
+      command: process.env['E2E_WEB_DEV']
+        ? `npx next dev -p ${WEB_PORT}`
+        : `npx next start -p ${WEB_PORT}`,
       cwd: 'web',
       url: WEB_URL,
       reuseExistingServer: !process.env['CI'],

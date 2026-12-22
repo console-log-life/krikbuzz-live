@@ -127,7 +127,7 @@ export default function LeaguesPage() {
               onChange={(event) => setName(event.target.value)}
               aria-describedby="league-name-help"
             />
-            <p id="league-name-help" className="text-xs text-white/40">
+            <p id="league-name-help" className="text-xs text-white/60">
               Up to 40 characters. You get a code to share.
             </p>
             <button type="submit" className="btn-primary" disabled={busy || name.trim() === ''}>
@@ -150,7 +150,7 @@ export default function LeaguesPage() {
               onChange={(event) => setCode(event.target.value)}
               aria-describedby="league-code-help"
             />
-            <p id="league-code-help" className="text-xs text-white/40">
+            <p id="league-code-help" className="text-xs text-white/60">
               Six characters. Case does not matter.
             </p>
             <button type="submit" className="btn-primary" disabled={busy || code.trim() === ''}>

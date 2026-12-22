@@ -94,7 +94,7 @@ export function PredictionCard({ matchId, balls, innings, ballIntervalMs = 2500 
           Predict the next over
         </h2>
         <p className="text-sm text-white/70">
-          <Link href="/login" className="font-semibold text-pitch-500 underline">
+          <Link href="/login" className="font-semibold text-pitch-300 underline">
             Sign in
           </Link>{' '}
           to call how many runs the next over will bring.
@@ -152,7 +152,7 @@ export function PredictionCard({ matchId, balls, innings, ballIntervalMs = 2500 
       )}
 
       {notice && (
-        <p className="mt-2 text-sm text-pitch-500" role="status">
+        <p className="mt-2 text-sm text-pitch-300" role="status">
           {notice}
         </p>
       )}

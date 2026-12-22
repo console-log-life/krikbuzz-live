@@ -56,7 +56,7 @@ export function FeedSettings({
               </button>
             ))}
           </div>
-          <p className="mt-2 text-xs text-white/40">
+          <p className="mt-2 text-xs text-white/60">
             {ready
               ? 'Saved for next time. Ball-by-ball data never changes.'
               : 'Restoring your choice\u2026'}
@@ -76,7 +76,7 @@ export function FeedSettings({
             />
             <span>Send a lighter feed</span>
           </label>
-          <p className="mt-2 text-xs text-white/40" role="status">
+          <p className="mt-2 text-xs text-white/60" role="status">
             {!lite
               ? 'Off \u2014 full ball detail and commentary on every delivery.'
               : reconnecting

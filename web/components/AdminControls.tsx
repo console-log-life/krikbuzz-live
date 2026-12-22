@@ -65,7 +65,7 @@ export function AdminControls({ matchId }: { matchId: string }) {
         </button>
       </div>
       {notice && (
-        <p className="mt-2 text-sm text-pitch-500" role="status">
+        <p className="mt-2 text-sm text-pitch-300" role="status">
           {notice}
         </p>
       )}

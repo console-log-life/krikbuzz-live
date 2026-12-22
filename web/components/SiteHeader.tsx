@@ -10,7 +10,7 @@ export function SiteHeader() {
     <header className="sticky top-0 z-40 border-b border-white/10 bg-ink-900/90 backdrop-blur">
       <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 px-3 py-3 sm:px-5">
         <Link href="/" className="text-lg font-bold tracking-tight">
-          Krikbuzz <span className="text-pitch-500">Live</span>
+          Krikbuzz <span className="text-pitch-300">Live</span>
         </Link>
 
         <nav aria-label="Main" className="flex items-center gap-3 text-sm">

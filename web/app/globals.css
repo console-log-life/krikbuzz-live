@@ -28,7 +28,7 @@
 
   .input {
     @apply w-full rounded-lg border border-white/15 bg-ink-800 px-3 py-2 text-base text-pitch-50
-      placeholder:text-white/35 focus:border-pitch-500;
+      placeholder:text-white/55 focus:border-pitch-500;
   }
 
   .btn {
@@ -46,6 +46,22 @@
 
   .skeleton {
     @apply animate-pulse rounded bg-white/10;
+  }
+}
+
+/*
+ * Someone who has asked for less motion gets none: the pulsing live dot, the
+ * loading shimmer and the win-probability bar transitions all stop. The
+ * information they carry is in the text beside them, never in the movement.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
   }
 }
 

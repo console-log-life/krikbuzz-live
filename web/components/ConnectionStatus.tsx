@@ -20,7 +20,7 @@ export function ConnectionStatus({ status, lastSeq }: { status: Status; lastSeq:
         aria-hidden="true"
       />
       <span>{copy.label}</span>
-      <span className="text-white/40">ball #{lastSeq}</span>
+      <span className="text-white/60">ball #{lastSeq}</span>
     </p>
   );
 }

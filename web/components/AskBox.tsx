@@ -79,7 +79,7 @@ export function AskBox({ matchId }: { matchId: string }) {
           Ask the match
         </h2>
         <p className="text-sm text-white/70">
-          <Link href="/login" className="font-semibold text-pitch-500 underline">
+          <Link href="/login" className="font-semibold text-pitch-300 underline">
             Sign in
           </Link>{' '}
           to ask about this match.
@@ -138,7 +138,7 @@ export function AskBox({ matchId }: { matchId: string }) {
             {asking ? 'Asking…' : 'Ask'}
           </button>
         </div>
-        <p id="ask-help" className="mt-1 text-xs text-white/45">
+        <p id="ask-help" className="mt-1 text-xs text-white/60">
           Answers come only from this match&apos;s recorded data.
         </p>
       </form>

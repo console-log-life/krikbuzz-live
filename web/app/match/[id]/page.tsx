@@ -157,7 +157,7 @@ export default function MatchCentrePage({ params }: { params: Promise<{ id: stri
       </div>
 
       {feed.overEnd && (
-        <p className="text-center text-xs text-white/40" role="status">
+        <p className="text-center text-xs text-white/60" role="status">
           Over {feed.overEnd.over + 1} went for {feed.overEnd.runsInOver} runs ({feed.overEnd.bucket}).
         </p>
       )}

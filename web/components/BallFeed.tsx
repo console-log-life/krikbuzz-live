@@ -89,7 +89,7 @@ export function BallFeed({
     <section className="card" aria-label="Ball by ball feed">
       <div className="mb-3 flex items-baseline justify-between gap-2">
         <h2 className="text-sm font-semibold uppercase tracking-wide text-white/60">Ball by ball</h2>
-        <span className="text-xs text-white/40">
+        <span className="text-xs text-white/60">
           {commentaryLoading ? 'Loading commentary\u2026' : `${LANGUAGE_LABELS[lang]} commentary`}
         </span>
       </div>

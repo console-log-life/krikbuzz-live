@@ -15,7 +15,7 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
     <div className="rounded-lg border border-white/10 bg-ink-800/60 px-3 py-2">
       <dt className="text-[11px] uppercase tracking-wide text-white/50">{label}</dt>
       <dd className="mt-0.5 text-lg font-semibold tabular-nums text-pitch-50">{value}</dd>
-      {hint ? <p className="text-[11px] text-white/40">{hint}</p> : null}
+      {hint ? <p className="text-[11px] text-white/60">{hint}</p> : null}
     </div>
   );
 }
@@ -298,7 +298,7 @@ export default function AdminPage() {
 
       <AdminControls matchId={DEMO_MATCH_ID} />
 
-      <p className="text-xs text-white/40">
+      <p className="text-xs text-white/60">
         Refreshes every {REFRESH_MS / 1000} seconds.{' '}
         <Link href={`/match/${DEMO_MATCH_ID}`} className="underline underline-offset-4">
           Back to the match

@@ -67,7 +67,7 @@ export function Scoreboard({ state }: { state: MatchState | null }) {
                   <span>
                     {batter.name}
                     {batter.name === striker && (
-                      <span className="text-pitch-500" aria-label="on strike">
+                      <span className="text-pitch-300" aria-label="on strike">
                         {' '}
                         *
                       </span>

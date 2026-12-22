@@ -104,7 +104,7 @@ export function ChatPanel({
               {sending ? 'Sending…' : 'Send'}
             </button>
           </div>
-          <p id="chat-help" className="mt-1 text-xs text-white/45">
+          <p id="chat-help" className="mt-1 text-xs text-white/60">
             {MAX_LENGTH - text.length} characters left · five messages per ten seconds
           </p>
           {error && (
@@ -115,7 +115,7 @@ export function ChatPanel({
         </form>
       ) : (
         <p className="mt-auto text-sm text-white/70">
-          <Link href="/login" className="font-semibold text-pitch-500 underline">
+          <Link href="/login" className="font-semibold text-pitch-300 underline">
             Sign in
           </Link>{' '}
           to join the chat.

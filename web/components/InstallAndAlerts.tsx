@@ -173,7 +173,7 @@ export function InstallAndAlerts({ lastBall, matchId }: Props) {
       )}
 
       {permission === 'unsupported' ? (
-        <span className="text-white/40">This browser does not support alerts.</span>
+        <span className="text-white/60">This browser does not support alerts.</span>
       ) : pushEnabled && token ? (
         <button
           type="button"
@@ -197,11 +197,11 @@ export function InstallAndAlerts({ lastBall, matchId }: Props) {
           Alert me on wickets
         </button>
       ) : permission === 'granted' ? (
-        <span className="text-white/40">
+        <span className="text-white/60">
           Wicket alerts on{pushEnabled ? '' : ' while this tab is open'}
         </span>
       ) : (
-        <span className="text-white/40">Alerts are blocked in your browser settings.</span>
+        <span className="text-white/60">Alerts are blocked in your browser settings.</span>
       )}
 
       {message && (
