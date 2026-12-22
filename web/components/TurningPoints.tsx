@@ -41,7 +41,7 @@ export function TurningPoints({ points, loading, error, onRefresh }: Props) {
             <li key={point.seq} className="flex items-start gap-3">
               <span
                 className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-xs font-bold tabular-nums ${
-                  point.swing > 0 ? 'bg-pitch-500 text-white' : 'bg-red-600 text-white'
+                  point.swing > 0 ? 'bg-pitch-600 text-white' : 'bg-red-600 text-white'
                 }`}
                 aria-hidden="true"
               >

@@ -3,9 +3,34 @@ import type { MatchState } from '@/lib/types';
 export function Scoreboard({ state }: { state: MatchState | null }) {
   if (!state) {
     return (
+      // The skeleton mirrors the real card line for line: a short one would let
+      // everything below it jump down the moment the first state arrives.
       <section className="card" aria-busy="true" aria-label="Scoreboard loading">
-        <div className="skeleton mb-3 h-8 w-40" />
-        <div className="skeleton h-4 w-56" />
+        <div className="flex items-baseline justify-between gap-2">
+          <div className="space-y-2">
+            <div className="skeleton h-4 w-32" />
+            <div className="skeleton h-9 w-24" />
+          </div>
+          <div className="flex gap-5">
+            {['overs', 'rate', 'innings'].map((key) => (
+              <div key={key} className="space-y-1">
+                <div className="skeleton h-3 w-12" />
+                <div className="skeleton h-4 w-10" />
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div className="space-y-2">
+            <div className="skeleton h-3 w-16" />
+            <div className="skeleton h-4 w-40" />
+            <div className="skeleton h-4 w-36" />
+          </div>
+          <div className="space-y-2">
+            <div className="skeleton h-3 w-16" />
+            <div className="skeleton h-4 w-40" />
+          </div>
+        </div>
       </section>
     );
   }

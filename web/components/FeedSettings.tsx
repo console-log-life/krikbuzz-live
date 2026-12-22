@@ -48,7 +48,7 @@ export function FeedSettings({
                 onClick={() => onLangChange(option)}
                 className={
                   lang === option
-                    ? 'rounded-full bg-pitch-500 px-3 py-1 text-sm font-medium text-black'
+                    ? 'rounded-full bg-pitch-600 px-3 py-1 text-sm font-medium text-white'
                     : 'rounded-full border border-white/15 px-3 py-1 text-sm text-white/70 hover:border-white/40'
                 }
               >

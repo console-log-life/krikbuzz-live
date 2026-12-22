@@ -11,7 +11,7 @@ export function ConnectionStatus({ status, lastSeq }: { status: Status; lastSeq:
   const copy = COPY[status];
   return (
     <p
-      className="flex items-center gap-2 text-xs text-pitch-100"
+      className="flex min-w-[8.5rem] items-center justify-end gap-2 text-xs text-pitch-100"
       role="status"
       aria-live="polite"
     >
@@ -20,7 +20,7 @@ export function ConnectionStatus({ status, lastSeq }: { status: Status; lastSeq:
         aria-hidden="true"
       />
       <span>{copy.label}</span>
-      <span className="text-white/60">ball #{lastSeq}</span>
+      <span className="tabular-nums text-white/60">ball #{lastSeq}</span>
     </p>
   );
 }

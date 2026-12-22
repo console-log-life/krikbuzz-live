@@ -71,6 +71,9 @@ export function WinProbability({
         <p className="text-xs text-white/60">from the score, overs left and wickets in hand</p>
       </div>
 
+      {/* One height for all four states, so the card below never jumps when the
+          skeleton becomes a chart. */}
+      <div className="min-h-[7.5rem]">
       {error ? (
         <p className="text-sm text-red-400" role="alert">
           {error}
@@ -131,6 +134,7 @@ export function WinProbability({
           </p>
         </>
       )}
+      </div>
 
       <div className="mt-3 space-y-2">
         <ProbabilityBar

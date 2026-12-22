@@ -23,8 +23,8 @@ function ballLabel(ball: Ball): string {
 
 function labelStyle(ball: Ball): string {
   if (ball.wicket) return 'bg-red-600 text-white';
-  if (ball.runsBat === 6) return 'bg-pitch-500 text-white';
-  if (ball.runsBat === 4) return 'bg-pitch-600 text-white';
+  if (ball.runsBat === 6) return 'bg-pitch-600 text-white';
+  if (ball.runsBat === 4) return 'bg-pitch-700 text-white';
   if (ball.extras.type) return 'bg-amber-500/80 text-ink-900';
   return 'bg-white/10 text-pitch-50';
 }

@@ -85,7 +85,7 @@ export default function MatchListPage() {
                   <span
                     className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
                       match.status === 'live'
-                        ? 'bg-pitch-500 text-white'
+                        ? 'bg-pitch-600 text-white'
                         : 'bg-white/10 text-pitch-100'
                     }`}
                   >

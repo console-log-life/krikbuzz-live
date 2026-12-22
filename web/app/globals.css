@@ -37,7 +37,7 @@
   }
 
   .btn-primary {
-    @apply btn bg-pitch-500 text-white hover:bg-pitch-600;
+    @apply btn bg-pitch-600 text-white hover:bg-pitch-700;
   }
 
   .btn-ghost {

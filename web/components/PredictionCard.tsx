@@ -131,7 +131,7 @@ export function PredictionCard({ matchId, balls, innings, ballIntervalMs = 2500 
                 aria-pressed={chosen}
                 className={`btn ${
                   chosen
-                    ? 'bg-pitch-500 text-white'
+                    ? 'bg-pitch-600 text-white'
                     : 'border border-white/15 text-pitch-100 hover:bg-white/10'
                 }`}
               >

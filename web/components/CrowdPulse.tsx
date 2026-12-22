@@ -114,9 +114,9 @@ export function CrowdPulse({ matchId, pulse, latestBall, loading, onLocalPulse }
               onClick={() => void react(emoji)}
               disabled={!token || seq <= 0 || pending !== null}
               aria-pressed={mine}
-              aria-label={`React with ${REACTION_LABELS[emoji]}${count > 0 ? `, ${count} so far` : ''}`}
+              aria-label={`React with ${REACTION_LABELS[emoji]}, ${count} so far`}
               className={`flex items-center gap-1 rounded-full px-3 py-1 text-sm transition-colors disabled:opacity-40 ${
-                mine ? 'bg-pitch-500 text-black' : 'border border-white/15 hover:border-white/40'
+                mine ? 'bg-pitch-600 text-white' : 'border border-white/15 hover:border-white/40'
               }`}
             >
               <span aria-hidden="true">{emoji}</span>
