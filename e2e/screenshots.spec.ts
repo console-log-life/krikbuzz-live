@@ -19,15 +19,18 @@ test.describe.configure({ mode: 'serial' });
 test.beforeEach(async ({ page }) => {
   // With E2E_WEB_DEV the client is the dev server, which paints a badge in the
   // corner. It is not part of the app, so keep it out of the pictures.
-  await page.addInitScript(() => {
-    const hide = () => {
-      const style = document.createElement('style');
-      style.textContent = 'nextjs-portal { display: none !important; }';
-      document.head?.appendChild(style);
-    };
-    if (document.head) hide();
-    else document.addEventListener('DOMContentLoaded', hide);
-  });
+  // A string, not a function: these tests are compiled without the DOM types.
+  await page.addInitScript(`
+    (() => {
+      const hide = () => {
+        const style = document.createElement('style');
+        style.textContent = 'nextjs-portal { display: none !important; }';
+        document.head.appendChild(style);
+      };
+      if (document.head) hide();
+      else document.addEventListener('DOMContentLoaded', hide);
+    })();
+  `);
 });
 
 test('mobile: the match centre', async ({ page }) => {
