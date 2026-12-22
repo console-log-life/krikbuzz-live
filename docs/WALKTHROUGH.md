@@ -10,7 +10,8 @@ Contents: [reconnect replay](#1-how-a-reconnecting-fan-gets-the-balls-they-misse
 [Crowd Pulse](#5-crowd-pulse-aggregation) ·
 [wicket push](#6-wicket-alerts-over-web-push) ·
 [shared rate limits](#7-rate-limits-shared-across-instances) ·
-[100,000 fans](#8-what-breaks-first-at-100000-fans)
+[what is measured](#8-what-the-server-reports-about-itself) ·
+[100,000 fans](#9-what-breaks-first-at-100000-fans)
 
 ---
 
@@ -267,14 +268,55 @@ returned `429 rate_limited` with `retryAfterMs`.
 
 ---
 
-## 8. What breaks first at 100,000 fans
+## 8. What the server reports about itself
+
+**Files:** `src/services/metrics.ts` (`Samples`, `MetricsRegistry`, `recordBall`,
+`recordLlm`, `recordModeration`, `recordRateLimited`, `recordPush`),
+`src/routes/metrics.ts`, `src/ws/hub.ts` (`socketCounts`, the timing in
+`broadcastBall`), `src/sim/simulator.ts` (the per-ball log line),
+`web/app/admin/page.tsx`. **Test:** `tests/metrics.test.ts`.
+
+- **Cheap by construction.** Integers, a 500-value ring per measurement
+  (`Samples`, which only sorts when a percentile is asked for), and Node's own
+  `monitorEventLoopDelay` histogram. No database, nothing awaited, nothing on the ball
+  path: `broadcastBall` records one duration after the loop it already ran.
+- **Fan-out time is the headline.** `metrics.recordBall(seq, ms, delivered)` is called
+  with the time the whole room took, so `fanoutMs.p95 / sockets` gives the per-socket
+  cost (~25 µs) that the capacity answer in section 9 is built on.
+- **Model calls are split three ways** — answered, fell back, timed out — per feature
+  label, because the three call for different fixes: nothing, a better prompt, a longer
+  budget. `completeOrFallback` decides which by matching the error text for a timeout.
+- **Lag is reported with its floor.** `resolutionMs` travels with the event-loop lag,
+  since a Windows timer cannot do better than about 15 ms and a reader who does not
+  know that will think an idle server is in trouble.
+- **Reset exists for the ramp.** `POST /api/metrics/reset` clears the counters so each
+  step of a load test describes only itself. It changes nothing else: no other code
+  reads these numbers.
+
+---
+
+## 9. What breaks first at 100,000 fans
+
+Now measured rather than guessed. The whole ladder, the chart and the raw JSON are in
+the README under [Where it actually breaks](../README.md#where-it-actually-breaks);
+the short version is below.
+
+**The measurements, on one laptop (7.7 GB, about 1 GB free, client and server and
+MongoDB together):** a socket costs about **25 µs of event loop per ball** and
+**30–45 KB of memory**. 3,000 sockets sat at 12% of one core and 142 MB, p95 69 ms.
+3,000 sockets with a ball every 250 ms — 12,000 frames a second, the frame rate of
+30,000 fans at the real interval — ran at 63% of a core, p95 154 ms. The first real
+break came at **4,000 sockets**: a 12.5-second event-loop stall, 2,093 deliveries over
+a second, and then the process dying with an allocation failure. Nothing was ever
+missed, duplicated or delivered out of order, at any step.
 
 In order, with what I would actually change.
 
-**1. The single process holding the sockets.** 100,000 WebSockets on one Node process
-is roughly 5–10 GB of socket and buffer memory before any application state, and every
-ball is 100,000 writes from one event loop. The fan-out becomes the bottleneck long
-before memory does.
+**1. The single process holding the sockets — and it is memory first.** At the
+measured 30–45 KB a socket, 100,000 of them is 3–4.5 GB before any application state;
+at 25 µs a socket, one ball is 2.5 seconds of synchronous fan-out, so one process would
+spend an entire ball interval doing nothing but writing. On this laptop the memory wall
+arrived first, at 4,000 sockets, while the CPU was still at half a core.
 *Change:* the frame is already serialised once per ball per format in `Hub.write`, so
 the next step is horizontal: many instances behind a load balancer with sticky
 sessions, Redis pub/sub distributing each ball to every instance, and a Redis lock

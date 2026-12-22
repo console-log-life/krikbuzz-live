@@ -299,6 +299,7 @@ plus 164 for the features beyond it and for the hardening:
 | `leagues.test.ts` | codes, create/join/leave, limits, owner powers, non-member 403s, league points matching the main board, the addressed push |
 | `push.test.ts` | subscribe and unsubscribe, the feature off without keys, a wicket sending and a dot ball not, expired endpoints removed, the ball path not delayed |
 | `hardening.test.ts` | `/api/health` and `/api/ready`, security headers, the CORS allow-list, body-size and JSON errors, no secrets or stack traces, the password rule, the production startup check, the shutdown message |
+| `metrics.test.ts` | `/api/metrics` admin-only and its shape, ball and fan-out counts, moderation blocks, rate-limit rejections, the reset |
 
 Load test, 50 clients for 60 seconds against a local server at the default 2.5 s ball
 interval (Node 24.22, Windows 11, MongoDB 7 and the simulator all on the same laptop).
@@ -670,6 +671,33 @@ reaction, so memory does not grow with attendance. What would break first is the
 inbound HTTP path, not the fan-out — at 100,000 fans that is tens of thousands of
 authenticated POSTs a second, which wants a token check without a database read and
 the counter writes batched per instance before they reach Redis.
+
+## Watching it run
+
+Three things answer "what is the server doing?" without attaching a debugger.
+
+**`GET /api/metrics` (admin only).** One JSON snapshot of this instance: sockets per
+match and per mode (full, Data Saver, still catching up), balls broadcast and
+delivered, fan-out time (mean/p50/p95/p99/max), send failures, backpressure skips and
+slow sockets dropped, replay connects and how many balls each replayed, model calls
+per feature with model / fallback / timeout counts and latency, chat moderation checks
+and blocks, rate-limit rejections per limit, wicket pushes sent / failed / expired, and
+the process itself — RSS, heap, CPU as a percentage of one core, and event-loop lag
+with the platform's timer resolution next to it, because on Windows a quiet loop still
+reads about 15 ms and a number without its floor is a trap. `POST /api/metrics/reset`
+starts the counters again, which is how the ramp test makes each step's numbers its
+own. Everything is counted in memory: no database, nothing awaited, nothing on the
+ball path.
+
+**The `/admin` page.** The same numbers laid out for a human, refreshed every five
+seconds, with the simulator controls underneath. It is linked as **Ops** in the header
+for an admin and renders a plain "admin only" card for anyone else — the real check is
+the server's, which answers `403`.
+
+**One log line a ball.** `{"message":"ball","matchId":"demo","seq":412,"over":"8.4","storeMs":3.21,"fanoutMs":1.84,"sockets":2731}`
+— the write time and the fan-out time for every delivery, which together are the whole
+promise this app makes. `fanoutMs` is `null` when another instance did the fan-out,
+rather than a number that would be a guess.
 
 ## Deploying
 
