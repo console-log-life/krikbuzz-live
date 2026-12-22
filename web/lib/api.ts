@@ -10,6 +10,7 @@ import type {
   League,
   LeagueMember,
   MatchState,
+  MetricsSnapshot,
   MatchSummary,
   Prediction,
   PublicUser,
@@ -201,6 +202,12 @@ export const api = {
       `/api/leagues/${leagueId}/members/${userId}`,
       { method: 'DELETE', token },
     ),
+
+  metrics: (token: string, signal?: AbortSignal) =>
+    request<MetricsSnapshot>('/api/metrics', { token, signal }),
+
+  resetMetrics: (token: string) =>
+    request<{ reset: boolean }>('/api/metrics/reset', { method: 'POST', token }),
 
   simulate: (id: string, token: string, body: { action: string; intervalMs?: number }) =>
     request<{ simulator: { running: boolean; intervalMs: number } }>(

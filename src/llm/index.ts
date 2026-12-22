@@ -1,5 +1,6 @@
 import { env } from '../config/env.js';
 import { logger } from '../util/logger.js';
+import { metrics } from '../services/metrics.js';
 import { GroqProvider } from './groq.js';
 import { LlmUnavailableError, type LlmProvider, type LlmRequest } from './types.js';
 
@@ -42,17 +43,24 @@ export async function completeOrFallback<T>(
 
   if (!provider.isConfigured()) {
     logger.debug('llm path', { label, path: 'fallback', reason: 'llm_not_configured' });
+    metrics.recordLlm(label, 'fallback', 0);
     return { value: fallback(), source: 'fallback', error: 'llm_not_configured' };
   }
 
+  const startedAt = Date.now();
   try {
     const result = await provider.complete({ timeoutMs: env.llmTimeoutMs, ...request });
     const value = parse(result.text);
     logger.debug('llm path', { label, path: 'llm', latencyMs: result.latencyMs });
+    metrics.recordLlm(label, 'llm', result.latencyMs);
     return { value, source: 'llm', latencyMs: result.latencyMs };
   } catch (err) {
     const message = err instanceof LlmUnavailableError ? err.message : (err as Error).message;
     logger.warn('llm fallback', { label, path: 'fallback', reason: message });
+    // A timeout is counted apart from a refusal or a bad reply: they call for
+    // different fixes (a longer budget, or a different prompt).
+    const timedOut = /timed out|timeout|abort/i.test(message);
+    metrics.recordLlm(label, timedOut ? 'timeout' : 'fallback', Date.now() - startedAt);
     return { value: fallback(), source: 'fallback', error: message };
   }
 }

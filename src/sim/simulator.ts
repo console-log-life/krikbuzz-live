@@ -13,6 +13,7 @@ import { summariseInnings } from '../features/inningsSummary.js';
 import { scoreOver } from '../services/predictionService.js';
 import { publishLeagueLeaderboards } from '../services/leagueBroadcast.js';
 import { pushService } from '../services/pushService.js';
+import { metrics } from '../services/metrics.js';
 import { AWAY_TEAM, HOME_TEAM, type TeamSeed } from './teams.js';
 import {
   newInnings,
@@ -208,13 +209,27 @@ export class Simulator {
       score: result.score,
     };
 
+    const storeStartedAt = performance.now();
     await Ball.create(doc);
+    const storeMs = Math.round((performance.now() - storeStartedAt) * 100) / 100;
     this.runtime = result.runtime;
 
     const payload = toBallPayload(doc);
     // Broadcast immediately. Commentary and prediction scoring are queued behind
     // it so nothing slow ever sits between a ball and the people watching.
     eventBus.publishBall({ type: 'ball', seq, matchId: this.matchId, ball: payload });
+
+    // One line a ball: how long the write took and how long the fan-out took,
+    // which together are the whole promise this app makes.
+    const fanout = metrics.lastBall(seq);
+    logger.info('ball', {
+      matchId: this.matchId,
+      seq,
+      over: `${ball.over}.${ball.ballInOver}`,
+      storeMs,
+      fanoutMs: fanout?.fanoutMs ?? null,
+      sockets: fanout?.delivered ?? null,
+    });
     enqueueCommentary(payload);
     this.publishWinProbability(payload, result.runtime.state.legalBalls);
 

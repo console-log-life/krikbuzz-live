@@ -233,3 +233,52 @@ export interface CatchupRecap {
   source: 'llm' | 'template';
   facts: CatchupFacts | null;
 }
+
+/** What `GET /api/metrics` reports. Admin only; see the /admin page. */
+export interface MetricsSample {
+  count: number;
+  mean: number;
+  p50: number;
+  p95: number;
+  p99: number;
+  max: number;
+}
+
+export interface MetricsSnapshot {
+  instanceId: string;
+  uptimeSeconds: number;
+  sockets: {
+    total: number;
+    byMatch: Record<string, { total: number; full: number; lite: number; catchingUp: number }>;
+  };
+  balls: {
+    broadcast: number;
+    deliveries: number;
+    fanoutMs: MetricsSample;
+    sendFailures: number;
+    backpressureSkips: number;
+    slowSocketsClosed: number;
+  };
+  replay: { connects: number; balls: MetricsSample };
+  llm: Record<
+    string,
+    { calls: number; llm: number; fallback: number; timeout: number; latency: MetricsSample }
+  >;
+  moderation: { checked: number; blocked: number };
+  rateLimits: Record<string, number>;
+  push: { sent: number; failed: number; removed: number };
+  process: {
+    rssMb: number;
+    heapUsedMb: number;
+    externalMb: number;
+    cpuPercent: number;
+    eventLoopLagMs: {
+      mean: number;
+      p50: number;
+      p95: number;
+      p99: number;
+      max: number;
+      resolutionMs: number;
+    };
+  };
+}

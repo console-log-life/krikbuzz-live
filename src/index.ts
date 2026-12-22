@@ -10,6 +10,7 @@ import { hub } from './ws/hub.js';
 import { eventBus } from './bus/eventBus.js';
 import { pulseService } from './services/pulseService.js';
 import { pushService } from './services/pushService.js';
+import { metrics } from './services/metrics.js';
 import { initRateLimiters } from './services/rateLimiter.js';
 import { closeSharedRedis } from './bus/redisClient.js';
 import { simulatorLock } from './bus/lock.js';
@@ -28,6 +29,10 @@ async function main(): Promise<void> {
     for (const problem of problems) console.error(`  - ${problem}`);
     process.exit(1);
   }
+
+  // The event-loop histogram starts before anything else, so the numbers cover
+  // the whole life of the process.
+  metrics.start();
 
   await connectMongo();
   await runMigrations();
@@ -96,6 +101,7 @@ async function main(): Promise<void> {
     await simulatorLock.release();
     await pulseService.close();
     await eventBus.close();
+    metrics.stop();
     await closeSharedRedis();
     await disconnectMongo();
     logger.info('shutdown complete', { signal });

@@ -9,6 +9,7 @@ import { authRouter } from './routes/auth.js';
 import { matchesRouter } from './routes/matches.js';
 import { leaguesRouter } from './routes/leagues.js';
 import { pushRouter } from './routes/push.js';
+import { metricsRouter } from './routes/metrics.js';
 import { errorHandler, notFoundHandler } from './middleware/error.js';
 
 /**
@@ -73,6 +74,7 @@ export function createApp(): Express {
   app.use('/api', matchesRouter);
   app.use('/api', leaguesRouter);
   app.use('/api', pushRouter);
+  app.use('/api', metricsRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

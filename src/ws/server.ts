@@ -1,6 +1,7 @@
 import type { Server as HttpServer } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { env } from '../config/env.js';
+import { metrics } from '../services/metrics.js';
 import { logger } from '../util/logger.js';
 import { REPLAY_BATCH, ballsSince } from '../services/ballService.js';
 import { RECAP_BALL_LIMIT, recapForBalls } from '../services/catchupService.js';
@@ -190,6 +191,7 @@ export function attachWebSocketServer(server: HttpServer): WebSocketServer {
 
     void catchUp(client)
       .then(({ replayed, missed }) => {
+        metrics.recordReplay(replayed);
         hub.send(client, {
           type: 'synced',
           matchId,

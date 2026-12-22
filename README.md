@@ -144,6 +144,7 @@ npm test                      # the whole suite, on an in-memory MongoDB
 npm run typecheck
 npm run loadtest -- --url ws://localhost:4000/ws --clients 50 --duration 60
 npm run llm:check             # one real call per AI feature; needs GROQ_API_KEY, never part of npm test
+npm run ramp -- --steps 50,500,1000,2000,3000 --admin admin@krikbuzz.local --password <pass>
 ```
 
 ### Environment
@@ -365,6 +366,105 @@ Note for PowerShell users: `npm run loadtest -- --url ...` loses the arguments,
 because PowerShell eats the `--`. Run `npx tsx scripts/loadtest.ts --url ...`
 instead.
 
+### Where it actually breaks
+
+Fifty clients prove nothing about a hundred thousand, so `scripts/ramp.ts` holds a
+growing crowd against the live match and records both sides at once: what the fans
+saw (latency percentiles, missed and out-of-order balls) and what the server was
+doing in the same window (`GET /api/metrics` — fan-out time, event-loop lag, CPU,
+memory, socket backpressure). The counters are reset at the start of every step, so
+each row describes that step.
+
+```bash
+npm run ramp -- --url ws://localhost:4000/ws --steps 50,500,1000,2000,3000 \
+  --hold 30 --settle 10 --speeds 2500,1000,500,250 \
+  --admin admin@krikbuzz.local --password <ADMIN_PASSWORD> --json docs/ramp-after.json
+npx tsx scripts/rampChart.ts docs/ramp-before.json docs/ramp-after.json --out docs/ramp.svg
+```
+
+**The machine, honestly:** one laptop — Windows 11, Node 24.22, an i5-1235U, **7.7 GB
+of RAM with about 1 GB free** — running the clients, the server and MongoDB at the
+same time. The raw measurements are in [`docs/ramp-before.json`](docs/ramp-before.json),
+[`docs/ramp-after.json`](docs/ramp-after.json) and [`docs/ramp-4000.json`](docs/ramp-4000.json).
+
+![Delivery latency and fan-out time from 50 to 3,000 clients](docs/ramp.svg)
+
+| clients | p50 | p95 | p99 | over 1 s | missed / dup / out of order | fan-out p95 | per socket | loop max | RSS | CPU |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 50 | 7 ms | 22 ms | 25 ms | 0 | 0 / 0 / 0 | 16.6 ms | 331 µs | 33 ms | 56 MB | 2% |
+| 500 | 25 ms | 171 ms | 208 ms | 0 | 0 / 0 / 0 | 226.6 ms | 453 µs | 331 ms | 69 MB | 11% |
+| 1,000 | 22 ms | 36 ms | 50 ms | 0 | 0 / 0 / 0 | 51.4 ms | 51 µs | 142 ms | 90 MB | 7% |
+| 2,000 | 33 ms | 52 ms | 62 ms | 0 | 0 / 0 / 0 | 61.0 ms | 30 µs | 106 ms | 109 MB | 11% |
+| 3,000 | 42 ms | 69 ms | 74 ms | 0 | 0 / 0 / 0 | 75.2 ms | 25 µs | 148 ms | 142 MB | 12% |
+
+The per-socket column is the fan-out divided by the sockets in it, and it is the
+number that matters: **a socket costs about 25 µs of event loop per ball**. The first
+two rows look worse because they are the first balls after a burst of new
+connections, on a loop V8 has only run a few dozen times; `--settle 10` smooths them
+(50 clients then measures 9 ms p95, 4.7 ms fan-out), but the table above is left as
+measured.
+
+**The same crowd, balls arriving faster.** This laptop has no memory for 30,000
+sockets, but it can put 30,000 fans' worth of frames a second through the fan-out:
+3,000 sockets with a ball every 250 ms is 12,000 frames a second, the same rate as
+3,000 × 10 fans at the real 2.5 s interval.
+
+| 3,000 sockets at | p50 | p95 | p99 | over 1 s | fan-out p95 | loop max | CPU (of one core) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2,500 ms a ball | 42 ms | 66 ms | 73 ms | 0 | 74.8 ms | 138 ms | 10% |
+| 1,000 ms a ball | 42 ms | 68 ms | 88 ms | 0 | 86.0 ms | 169 ms | 18% |
+| 500 ms a ball | 64 ms | 118 ms | 150 ms | 0 | 143.0 ms | 351 ms | 50% |
+| 250 ms a ball | 50 ms | 154 ms | 222 ms | 0 | 108.6 ms | 441 ms | 63% |
+
+**The first step that broke: 4,000 sockets.** Not the CPU — memory. One 30-second
+window at 4,000 sockets and a ball every 500 ms produced a **12.5-second event-loop
+stall**, p99 4.66 s and **2,093 deliveries over a second**, with the fan-out itself
+measured at 5.6 s for a single ball. Two further attempts at 4,000 killed the server
+process outright (`FATAL ERROR: Zone Allocation failed - process out of memory`), once
+took MongoDB with it, and a repeat could only open 3,369 of the 4,000 sockets from the
+same machine. At roughly 30–45 KB of socket and buffer memory a connection, 4,000
+sockets is where a laptop with 1 GB free gives up — the test rig and the server are
+competing for the same RAM, which is itself the finding: **one process on one small
+machine runs out of memory long before it runs out of CPU.**
+
+Through every one of those steps, including the stall, **nothing was missed,
+duplicated or delivered out of order**. The feed degrades by being late, never by
+being wrong — which is the whole point of `seq` and `lastSentSeq`.
+
+### What the measurements changed
+
+Two fixes came out of this, both in `src/ws/hub.ts`:
+
+1. **Encode each message once, not once a socket.** `ws` turns a string argument into
+   UTF-8 bytes on every `send`, so a ball going to 3,000 sockets was encoded 3,000
+   times. The hub now builds one `Frame` per output format and hands the same buffer
+   to every socket as a text frame, so the wire format is unchanged. Measured on its
+   own: 3,000 encodes of a 449-byte ball cost **1.84 ms**, against 0.0006 ms for one —
+   so the change gives back about 1.8 ms of event loop a ball at 3,000 sockets.
+2. **Drop a socket that has stopped reading.** Above `SLOW_SOCKET_BYTES` (512 KB of
+   unwritten data, roughly a thousand balls) the socket is closed with 1013 rather
+   than queued for. Skipping a ball while delivering the next one would leave a silent
+   gap; a reconnect replays from its own `since`, so the contract holds. Counted as
+   `backpressureSkips` and `slowSocketsClosed` on `/api/metrics`, and covered by two
+   tests in `hub.test.ts`.
+
+Before and after, same ladder and same machine, the honest version:
+
+| clients | p95 before | p95 after | fan-out p95 before | fan-out p95 after | per socket |
+| --- | --- | --- | --- | --- | --- |
+| 1,000 | 36 ms | 36 ms | 37.9 ms | 51.4 ms | 38 → 51 µs |
+| 2,000 | 57 ms | 52 ms | 70.6 ms | 61.0 ms | 35 → 30 µs |
+| 3,000 | 117 ms | 69 ms | 139.0 ms | 75.2 ms | 46 → 25 µs |
+
+The trend is real at the top of the ladder and noise at the bottom: on a laptop with
+1 GB free, run-to-run variance at 1,000 sockets is tens of milliseconds, which is
+larger than the 1.8 ms the encoding change saves. Said plainly: **the fix is correct
+and cheap, but it is a small part of the cost.** The rest — about 25 µs a socket — is
+`ws` building a frame and the kernel taking one write per socket, and that is the
+floor for a single process. It is why the answer at 100,000 fans is more processes
+rather than a cleverer loop, and the Redis fan-out that makes that possible is
+already in the repo.
+
 ## Beyond the brief
 
 Six features were added on top of the assignment. None of them changes an existing
@@ -512,17 +612,23 @@ runs that way.
 
 ## What breaks first at 100,000 fans
 
-**First: the single process holding the sockets.** 100,000 WebSockets on one Node
-process is roughly 5–10 GB of socket and buffer memory before any application state,
-and every ball means 100,000 `JSON.stringify` and write calls from one event loop.
-Well before memory runs out, the fan-out itself becomes the bottleneck and the tail
-latency goes past a second.
-*Fix:* serialise the frame once per ball instead of once per socket, then run many
-instances behind a load balancer with sticky sessions, with Redis pub/sub
-distributing each ball to every instance — the `REDIS_URL` path in this repo
-already does exactly that, with a Redis lock making sure only one instance
-generates balls. At roughly 5,000–10,000 sockets per instance that is 10–20
-instances, which is a scaling problem rather than an architectural one.
+**First: the single process holding the sockets — and it is memory, not CPU.** This
+is now measured rather than guessed ([Where it actually breaks](#where-it-actually-breaks)).
+A connected socket costs about **30–45 KB** of socket and buffer memory and about
+**25 µs of event loop per ball**. At 100,000 sockets that is 3–4.5 GB of memory before
+any application state and 2.5 seconds of synchronous fan-out for a single ball — one
+process would spend every ball interval doing nothing but writing. On the laptop used
+here the memory wall arrived first and hard: 4,000 sockets produced a 12.5-second
+event-loop stall and then killed the process with an allocation failure, while the CPU
+was still only half of one core.
+*Fix:* the frame is already serialised once per ball per format rather than once per
+socket, and a socket that stops reading is dropped instead of queued for. Past that,
+the fix is horizontal: many instances behind a load balancer with sticky sessions, with
+Redis pub/sub distributing each ball to every instance — the `REDIS_URL` path in this
+repo already does exactly that, with a Redis lock making sure only one instance
+generates balls. The measurements put a safe instance at 3,000–5,000 sockets (3,000 was
+comfortable at 12% of a core and 142 MB), so 100,000 fans is 20–30 instances: a capacity
+problem rather than an architectural one.
 
 **Second: MongoDB write and read load.** Ball writes stay trivial — one document
 every 2.5 seconds — but the replay reads do not. A stadium-sized reconnect storm

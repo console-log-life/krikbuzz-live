@@ -171,7 +171,7 @@ describe('graceful shutdown', () => {
     const sent: string[] = [];
     const socket = {
       readyState: 1,
-      send: (data: string) => sent.push(data),
+      send: (data: unknown) => sent.push(String(data)),
       close: (code: number, reason: string) => closes.push({ code, reason }),
     };
     const client = hub.register(socket as never, 'demo', 0);

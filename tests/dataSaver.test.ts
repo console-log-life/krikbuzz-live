@@ -30,7 +30,7 @@ function fakeSocket() {
   const sent: string[] = [];
   return {
     readyState: 1,
-    send: (data: string) => sent.push(data),
+    send: (data: unknown) => sent.push(String(data)),
     close: () => undefined,
     sent,
   };

@@ -7,7 +7,7 @@ function fakeSocket() {
   const sent: string[] = [];
   return {
     readyState: 1,
-    send: (data: string) => sent.push(data),
+    send: (data: unknown) => sent.push(String(data)),
     close: () => undefined,
     sent,
     messages: () => sent.map((raw) => JSON.parse(raw) as BallMessage),
@@ -120,5 +120,56 @@ describe('Hub', () => {
 
     expect(socket.sent).toHaveLength(0);
     expect(client.lastSentSeq).toBe(0);
+  });
+});
+
+describe('backpressure', () => {
+  /** A socket that reports a queue and remembers how it was closed. */
+  function slowSocket(bufferedAmount: number) {
+    const sent: string[] = [];
+    const closed: { code?: number; reason?: string } = {};
+    return {
+      readyState: 1,
+      bufferedAmount,
+      send: (data: unknown) => sent.push(String(data)),
+      close: (code?: number, reason?: string) => {
+        closed.code = code;
+        closed.reason = reason;
+      },
+      sent,
+      closed,
+    };
+  }
+
+  it('drops a socket that has stopped reading instead of queueing for it', () => {
+    const hub = new Hub();
+    const healthy = fakeSocket();
+    const stalled = slowSocket(2 * 1024 * 1024);
+
+    const live = hub.register(healthy as never, 'demo', 0);
+    const stuck = hub.register(stalled as never, 'demo', 0);
+    hub.goLive(live, []);
+    hub.goLive(stuck, []);
+
+    const delivered = hub.broadcastBall(ball(1));
+
+    // The fan who is keeping up gets the ball; the one who is not is closed
+    // with 1013 and will replay from its own `since` when it comes back.
+    expect(delivered).toBe(1);
+    expect(healthy.messages()).toHaveLength(1);
+    expect(stalled.sent).toHaveLength(0);
+    expect(stalled.closed.code).toBe(1013);
+    expect(hub.countFor('demo')).toBe(1);
+  });
+
+  it('keeps a socket with a small queue', () => {
+    const hub = new Hub();
+    const socket = slowSocket(16 * 1024);
+    const client = hub.register(socket as never, 'demo', 0);
+    hub.goLive(client, []);
+
+    expect(hub.broadcastBall(ball(1))).toBe(1);
+    expect(socket.closed.code).toBeUndefined();
+    expect(hub.countFor('demo')).toBe(1);
   });
 });

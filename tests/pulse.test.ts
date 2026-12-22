@@ -32,7 +32,7 @@ const app = createApp();
 /** Just enough of a socket for the hub: an OPEN readyState and a send buffer. */
 function fakeHubSocket() {
   const sent: string[] = [];
-  return { readyState: 1, send: (data: string) => sent.push(data), close: () => undefined, sent };
+  return { readyState: 1, send: (data: unknown) => sent.push(String(data)), close: () => undefined, sent };
 }
 
 beforeAll(async () => {

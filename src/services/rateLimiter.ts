@@ -1,4 +1,5 @@
 import type { Redis } from 'ioredis';
+import { metrics } from './metrics.js';
 import { getSharedRedis } from '../bus/redisClient.js';
 import { logger } from '../util/logger.js';
 
@@ -127,6 +128,12 @@ export class RateLimiter {
   }
 
   async check(key: string): Promise<RateDecision> {
+    const decision = await this.decide(key);
+    if (!decision.allowed) metrics.recordRateLimited(this.name);
+    return decision;
+  }
+
+  private async decide(key: string): Promise<RateDecision> {
     if (!this.redis) return this.local.check(key);
 
     const now = this.now();

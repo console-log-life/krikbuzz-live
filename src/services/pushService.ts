@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { env } from '../config/env.js';
 import { logger } from '../util/logger.js';
+import { metrics } from './metrics.js';
 import { PushSubscription } from '../models/pushSubscription.js';
 import type { BallPayload } from '../models/ball.js';
 import { AppError } from '../util/errors.js';
@@ -206,6 +207,7 @@ export class PushService {
       await PushSubscription.updateMany({ matchId }, { $set: { lastSentAt: new Date() } });
     }
     logger.debug('wicket push', { matchId, seq: ball.seq, ...outcome });
+    metrics.recordPush(outcome);
     return outcome;
   }
 }

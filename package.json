@@ -15,7 +15,8 @@
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "loadtest": "tsx scripts/loadtest.ts",
-    "llm:check": "tsx scripts/llmCheck.ts"
+    "llm:check": "tsx scripts/llmCheck.ts",
+    "ramp": "tsx scripts/ramp.ts"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

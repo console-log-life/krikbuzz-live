@@ -1,0 +1,739 @@
+{
+  "label": "after",
+  "mode": "full",
+  "holdMs": 30000,
+  "results": [
+    {
+      "clients": 50,
+      "intervalMs": 2500,
+      "connected": 50,
+      "deliveries": 600,
+      "p50": 7,
+      "p95": 22,
+      "p99": 25,
+      "max": 25,
+      "overOneSecond": 0,
+      "missed": 0,
+      "duplicates": 0,
+      "outOfOrder": 0,
+      "closedEarly": 0,
+      "server": {
+        "instanceId": "inst-f1wuxq",
+        "uptimeSeconds": 297,
+        "sockets": {
+          "total": 50,
+          "byMatch": {
+            "demo": {
+              "total": 50,
+              "full": 50,
+              "lite": 0,
+              "catchingUp": 0
+            }
+          }
+        },
+        "balls": {
+          "broadcast": 12,
+          "deliveries": 600,
+          "fanoutMs": {
+            "count": 12,
+            "mean": 5.28,
+            "p50": 2.75,
+            "p95": 16.56,
+            "p99": 16.56,
+            "max": 16.56
+          },
+          "sendFailures": 0,
+          "backpressureSkips": 0,
+          "slowSocketsClosed": 0
+        },
+        "replay": {
+          "connects": 0,
+          "balls": {
+            "count": 0,
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0,
+            "max": 0
+          }
+        },
+        "llm": {},
+        "moderation": {
+          "checked": 0,
+          "blocked": 0
+        },
+        "rateLimits": {},
+        "push": {
+          "sent": 0,
+          "failed": 0,
+          "removed": 0
+        },
+        "process": {
+          "rssMb": 55.91,
+          "heapUsedMb": 30.9,
+          "externalMb": 23.67,
+          "cpuPercent": 2.39,
+          "eventLoopLagMs": {
+            "mean": 15.67,
+            "p50": 15.65,
+            "p95": 16.32,
+            "p99": 18.19,
+            "max": 32.59,
+            "resolutionMs": 10
+          }
+        }
+      }
+    },
+    {
+      "clients": 500,
+      "intervalMs": 2500,
+      "connected": 500,
+      "deliveries": 6000,
+      "p50": 25,
+      "p95": 171,
+      "p99": 208,
+      "max": 234,
+      "overOneSecond": 0,
+      "missed": 0,
+      "duplicates": 0,
+      "outOfOrder": 0,
+      "closedEarly": 0,
+      "server": {
+        "instanceId": "inst-f1wuxq",
+        "uptimeSeconds": 332,
+        "sockets": {
+          "total": 500,
+          "byMatch": {
+            "demo": {
+              "total": 500,
+              "full": 500,
+              "lite": 0,
+              "catchingUp": 0
+            }
+          }
+        },
+        "balls": {
+          "broadcast": 12,
+          "deliveries": 6000,
+          "fanoutMs": {
+            "count": 12,
+            "mean": 72.18,
+            "p50": 34.43,
+            "p95": 226.58,
+            "p99": 226.58,
+            "max": 226.58
+          },
+          "sendFailures": 0,
+          "backpressureSkips": 0,
+          "slowSocketsClosed": 0
+        },
+        "replay": {
+          "connects": 0,
+          "balls": {
+            "count": 0,
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0,
+            "max": 0
+          }
+        },
+        "llm": {},
+        "moderation": {
+          "checked": 0,
+          "blocked": 0
+        },
+        "rateLimits": {},
+        "push": {
+          "sent": 0,
+          "failed": 0,
+          "removed": 0
+        },
+        "process": {
+          "rssMb": 68.85,
+          "heapUsedMb": 34.71,
+          "externalMb": 24.04,
+          "cpuPercent": 10.5,
+          "eventLoopLagMs": {
+            "mean": 16.51,
+            "p50": 15.71,
+            "p95": 16.52,
+            "p99": 27.07,
+            "max": 331.09,
+            "resolutionMs": 10
+          }
+        }
+      }
+    },
+    {
+      "clients": 1000,
+      "intervalMs": 2500,
+      "connected": 1000,
+      "deliveries": 12000,
+      "p50": 22,
+      "p95": 36,
+      "p99": 50,
+      "max": 57,
+      "overOneSecond": 0,
+      "missed": 0,
+      "duplicates": 0,
+      "outOfOrder": 0,
+      "closedEarly": 0,
+      "server": {
+        "instanceId": "inst-f1wuxq",
+        "uptimeSeconds": 366,
+        "sockets": {
+          "total": 1000,
+          "byMatch": {
+            "demo": {
+              "total": 1000,
+              "full": 1000,
+              "lite": 0,
+              "catchingUp": 0
+            }
+          }
+        },
+        "balls": {
+          "broadcast": 12,
+          "deliveries": 12000,
+          "fanoutMs": {
+            "count": 12,
+            "mean": 31.23,
+            "p50": 27.91,
+            "p95": 51.4,
+            "p99": 51.4,
+            "max": 51.4
+          },
+          "sendFailures": 0,
+          "backpressureSkips": 0,
+          "slowSocketsClosed": 0
+        },
+        "replay": {
+          "connects": 0,
+          "balls": {
+            "count": 0,
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0,
+            "max": 0
+          }
+        },
+        "llm": {},
+        "moderation": {
+          "checked": 0,
+          "blocked": 0
+        },
+        "rateLimits": {},
+        "push": {
+          "sent": 0,
+          "failed": 0,
+          "removed": 0
+        },
+        "process": {
+          "rssMb": 90.16,
+          "heapUsedMb": 39.5,
+          "externalMb": 24.5,
+          "cpuPercent": 6.72,
+          "eventLoopLagMs": {
+            "mean": 16.05,
+            "p50": 15.65,
+            "p95": 16.33,
+            "p99": 23.12,
+            "max": 141.82,
+            "resolutionMs": 10
+          }
+        }
+      }
+    },
+    {
+      "clients": 2000,
+      "intervalMs": 2500,
+      "connected": 2000,
+      "deliveries": 24000,
+      "p50": 33,
+      "p95": 52,
+      "p99": 62,
+      "max": 66,
+      "overOneSecond": 0,
+      "missed": 0,
+      "duplicates": 0,
+      "outOfOrder": 0,
+      "closedEarly": 0,
+      "server": {
+        "instanceId": "inst-f1wuxq",
+        "uptimeSeconds": 400,
+        "sockets": {
+          "total": 2000,
+          "byMatch": {
+            "demo": {
+              "total": 2000,
+              "full": 2000,
+              "lite": 0,
+              "catchingUp": 0
+            }
+          }
+        },
+        "balls": {
+          "broadcast": 12,
+          "deliveries": 24000,
+          "fanoutMs": {
+            "count": 12,
+            "mean": 47.27,
+            "p50": 45.95,
+            "p95": 60.96,
+            "p99": 60.96,
+            "max": 60.96
+          },
+          "sendFailures": 0,
+          "backpressureSkips": 0,
+          "slowSocketsClosed": 0
+        },
+        "replay": {
+          "connects": 0,
+          "balls": {
+            "count": 0,
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0,
+            "max": 0
+          }
+        },
+        "llm": {},
+        "moderation": {
+          "checked": 0,
+          "blocked": 0
+        },
+        "rateLimits": {},
+        "push": {
+          "sent": 0,
+          "failed": 0,
+          "removed": 0
+        },
+        "process": {
+          "rssMb": 108.96,
+          "heapUsedMb": 43.52,
+          "externalMb": 24.29,
+          "cpuPercent": 10.55,
+          "eventLoopLagMs": {
+            "mean": 16.4,
+            "p50": 15.63,
+            "p95": 16.29,
+            "p99": 40.21,
+            "max": 106.17,
+            "resolutionMs": 10
+          }
+        }
+      }
+    },
+    {
+      "clients": 3000,
+      "intervalMs": 2500,
+      "connected": 3000,
+      "deliveries": 36000,
+      "p50": 42,
+      "p95": 69,
+      "p99": 74,
+      "max": 80,
+      "overOneSecond": 0,
+      "missed": 0,
+      "duplicates": 0,
+      "outOfOrder": 0,
+      "closedEarly": 0,
+      "server": {
+        "instanceId": "inst-f1wuxq",
+        "uptimeSeconds": 435,
+        "sockets": {
+          "total": 3000,
+          "byMatch": {
+            "demo": {
+              "total": 3000,
+              "full": 3000,
+              "lite": 0,
+              "catchingUp": 0
+            }
+          }
+        },
+        "balls": {
+          "broadcast": 12,
+          "deliveries": 36000,
+          "fanoutMs": {
+            "count": 12,
+            "mean": 65.42,
+            "p50": 64.2,
+            "p95": 75.21,
+            "p99": 75.21,
+            "max": 75.21
+          },
+          "sendFailures": 0,
+          "backpressureSkips": 0,
+          "slowSocketsClosed": 0
+        },
+        "replay": {
+          "connects": 0,
+          "balls": {
+            "count": 0,
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0,
+            "max": 0
+          }
+        },
+        "llm": {},
+        "moderation": {
+          "checked": 0,
+          "blocked": 0
+        },
+        "rateLimits": {},
+        "push": {
+          "sent": 0,
+          "failed": 0,
+          "removed": 0
+        },
+        "process": {
+          "rssMb": 141.61,
+          "heapUsedMb": 46.6,
+          "externalMb": 24.93,
+          "cpuPercent": 12.24,
+          "eventLoopLagMs": {
+            "mean": 16.79,
+            "p50": 15.65,
+            "p95": 16.29,
+            "p99": 57.48,
+            "max": 148.11,
+            "resolutionMs": 10
+          }
+        }
+      }
+    }
+  ],
+  "speedResults": [
+    {
+      "clients": 3000,
+      "intervalMs": 2500,
+      "connected": 3000,
+      "deliveries": 36000,
+      "p50": 42,
+      "p95": 66,
+      "p99": 73,
+      "max": 80,
+      "overOneSecond": 0,
+      "missed": 0,
+      "duplicates": 0,
+      "outOfOrder": 0,
+      "closedEarly": 0,
+      "server": {
+        "instanceId": "inst-f1wuxq",
+        "uptimeSeconds": 468,
+        "sockets": {
+          "total": 3000,
+          "byMatch": {
+            "demo": {
+              "total": 3000,
+              "full": 3000,
+              "lite": 0,
+              "catchingUp": 0
+            }
+          }
+        },
+        "balls": {
+          "broadcast": 12,
+          "deliveries": 36000,
+          "fanoutMs": {
+            "count": 12,
+            "mean": 63.91,
+            "p50": 62.8,
+            "p95": 74.78,
+            "p99": 74.78,
+            "max": 74.78
+          },
+          "sendFailures": 0,
+          "backpressureSkips": 0,
+          "slowSocketsClosed": 0
+        },
+        "replay": {
+          "connects": 0,
+          "balls": {
+            "count": 0,
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0,
+            "max": 0
+          }
+        },
+        "llm": {},
+        "moderation": {
+          "checked": 0,
+          "blocked": 0
+        },
+        "rateLimits": {},
+        "push": {
+          "sent": 0,
+          "failed": 0,
+          "removed": 0
+        },
+        "process": {
+          "rssMb": 141.34,
+          "heapUsedMb": 49.58,
+          "externalMb": 25.12,
+          "cpuPercent": 9.83,
+          "eventLoopLagMs": {
+            "mean": 16.8,
+            "p50": 15.61,
+            "p95": 16.29,
+            "p99": 58.72,
+            "max": 138.41,
+            "resolutionMs": 10
+          }
+        }
+      }
+    },
+    {
+      "clients": 3000,
+      "intervalMs": 1000,
+      "connected": 3000,
+      "deliveries": 69000,
+      "p50": 42,
+      "p95": 68,
+      "p99": 88,
+      "max": 98,
+      "overOneSecond": 0,
+      "missed": 0,
+      "duplicates": 0,
+      "outOfOrder": 0,
+      "closedEarly": 0,
+      "server": {
+        "instanceId": "inst-f1wuxq",
+        "uptimeSeconds": 501,
+        "sockets": {
+          "total": 3000,
+          "byMatch": {
+            "demo": {
+              "total": 3000,
+              "full": 3000,
+              "lite": 0,
+              "catchingUp": 0
+            }
+          }
+        },
+        "balls": {
+          "broadcast": 23,
+          "deliveries": 69000,
+          "fanoutMs": {
+            "count": 23,
+            "mean": 65.95,
+            "p50": 63.98,
+            "p95": 85.99,
+            "p99": 93.33,
+            "max": 93.33
+          },
+          "sendFailures": 0,
+          "backpressureSkips": 0,
+          "slowSocketsClosed": 0
+        },
+        "replay": {
+          "connects": 0,
+          "balls": {
+            "count": 0,
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0,
+            "max": 0
+          }
+        },
+        "llm": {},
+        "moderation": {
+          "checked": 0,
+          "blocked": 0
+        },
+        "rateLimits": {},
+        "push": {
+          "sent": 0,
+          "failed": 0,
+          "removed": 0
+        },
+        "process": {
+          "rssMb": 141.34,
+          "heapUsedMb": 40.75,
+          "externalMb": 25.42,
+          "cpuPercent": 17.84,
+          "eventLoopLagMs": {
+            "mean": 18.11,
+            "p50": 15.64,
+            "p95": 17.4,
+            "p99": 122.75,
+            "max": 169.21,
+            "resolutionMs": 10
+          }
+        }
+      }
+    },
+    {
+      "clients": 3000,
+      "intervalMs": 500,
+      "connected": 3000,
+      "deliveries": 177000,
+      "p50": 64,
+      "p95": 118,
+      "p99": 150,
+      "max": 196,
+      "overOneSecond": 0,
+      "missed": 0,
+      "duplicates": 0,
+      "outOfOrder": 0,
+      "closedEarly": 0,
+      "server": {
+        "instanceId": "inst-f1wuxq",
+        "uptimeSeconds": 534,
+        "sockets": {
+          "total": 3000,
+          "byMatch": {
+            "demo": {
+              "total": 3000,
+              "full": 3000,
+              "lite": 0,
+              "catchingUp": 0
+            }
+          }
+        },
+        "balls": {
+          "broadcast": 59,
+          "deliveries": 177000,
+          "fanoutMs": {
+            "count": 59,
+            "mean": 100.81,
+            "p50": 96.68,
+            "p95": 143.04,
+            "p99": 180.86,
+            "max": 180.86
+          },
+          "sendFailures": 0,
+          "backpressureSkips": 0,
+          "slowSocketsClosed": 0
+        },
+        "replay": {
+          "connects": 0,
+          "balls": {
+            "count": 0,
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0,
+            "max": 0
+          }
+        },
+        "llm": {},
+        "moderation": {
+          "checked": 0,
+          "blocked": 0
+        },
+        "rateLimits": {},
+        "push": {
+          "sent": 0,
+          "failed": 0,
+          "removed": 0
+        },
+        "process": {
+          "rssMb": 129,
+          "heapUsedMb": 41.3,
+          "externalMb": 27.11,
+          "cpuPercent": 50.22,
+          "eventLoopLagMs": {
+            "mean": 28.87,
+            "p50": 15.73,
+            "p95": 143.79,
+            "p99": 195.17,
+            "max": 350.75,
+            "resolutionMs": 10
+          }
+        }
+      }
+    },
+    {
+      "clients": 3000,
+      "intervalMs": 250,
+      "connected": 3000,
+      "deliveries": 198000,
+      "p50": 50,
+      "p95": 154,
+      "p99": 222,
+      "max": 292,
+      "overOneSecond": 0,
+      "missed": 0,
+      "duplicates": 0,
+      "outOfOrder": 0,
+      "closedEarly": 0,
+      "server": {
+        "instanceId": "inst-f1wuxq",
+        "uptimeSeconds": 568,
+        "sockets": {
+          "total": 3000,
+          "byMatch": {
+            "demo": {
+              "total": 3000,
+              "full": 3000,
+              "lite": 0,
+              "catchingUp": 0
+            }
+          }
+        },
+        "balls": {
+          "broadcast": 66,
+          "deliveries": 198000,
+          "fanoutMs": {
+            "count": 66,
+            "mean": 80.31,
+            "p50": 82.02,
+            "p95": 108.63,
+            "p99": 120.23,
+            "max": 120.23
+          },
+          "sendFailures": 0,
+          "backpressureSkips": 0,
+          "slowSocketsClosed": 0
+        },
+        "replay": {
+          "connects": 0,
+          "balls": {
+            "count": 0,
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0,
+            "max": 0
+          }
+        },
+        "llm": {},
+        "moderation": {
+          "checked": 0,
+          "blocked": 0
+        },
+        "rateLimits": {},
+        "push": {
+          "sent": 0,
+          "failed": 0,
+          "removed": 0
+        },
+        "process": {
+          "rssMb": 123.27,
+          "heapUsedMb": 41.47,
+          "externalMb": 27.23,
+          "cpuPercent": 62.65,
+          "eventLoopLagMs": {
+            "mean": 34.26,
+            "p50": 15.78,
+            "p95": 153.22,
+            "p99": 209.06,
+            "max": 441.19,
+            "resolutionMs": 10
+          }
+        }
+      }
+    }
+  ],
+  "note": "Same ladder after the fan-out change, then the same 3,000 sockets with the ball interval stepped down to 250 ms."
+}

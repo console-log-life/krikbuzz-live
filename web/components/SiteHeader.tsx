@@ -21,6 +21,11 @@ export function SiteHeader() {
             <span className="skeleton h-8 w-24" aria-hidden="true" />
           ) : user ? (
             <>
+              {user.role === 'admin' ? (
+                <Link href="/admin" className="text-pitch-100 underline-offset-4 hover:underline">
+                  Ops
+                </Link>
+              ) : null}
               <span className="hidden text-pitch-100 sm:inline">
                 {user.name}
                 {user.role === 'admin' ? ' · admin' : ''}

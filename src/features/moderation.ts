@@ -1,4 +1,5 @@
 import { completeOrFallback, parseJsonObject } from '../llm/index.js';
+import { metrics } from '../services/metrics.js';
 
 export interface ModerationVerdict {
   allowed: boolean;
@@ -127,6 +128,12 @@ const SYSTEM_PROMPT = [
  * allow it or is unreachable.
  */
 export async function moderateChat(text: string): Promise<ModerationVerdict> {
+  const verdict = await decideModeration(text);
+  metrics.recordModeration(!verdict.allowed);
+  return verdict;
+}
+
+async function decideModeration(text: string): Promise<ModerationVerdict> {
   const local = localModeration(text);
   if (!local.allowed) return local;
 
