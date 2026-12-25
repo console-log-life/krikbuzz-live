@@ -8,7 +8,7 @@
 
 - **Server** — Node 22+, TypeScript, Express, raw WebSockets (`ws`), MongoDB, optional Redis
 - **Web** — Next.js App Router, TypeScript, Tailwind, mobile first
-- **Tests** — Vitest and Supertest, 331 tests, plus a WebSocket load-test script
+- **Tests** — Vitest and Supertest, 336 tests, plus a WebSocket load-test script
 
 On top of the brief it also carries a live win probability with turning points, a
 "Kya chhoota?" recap for fans who reconnect, commentary in English, Hindi and
@@ -67,7 +67,7 @@ API and the client and fills the match with a few fans, then
    Same feed, about 68% fewer bytes.
 8. **Check the plumbing.** `GET /api/health` → `{"status":"ok"}`;
    `GET /api/ready` → the Mongo (and Redis) checks the platform uses. `npm test` runs
-   **331 tests** in about 45 seconds, and `npm run e2e` another ten in a real browser.
+   **336 tests** in about a minute, and `npm run e2e` another ten in a real browser.
 
 For the reasoning behind each feature, the exact files and the scaling answers, see
 **[docs/WALKTHROUGH.md](docs/WALKTHROUGH.md)**.
@@ -249,12 +249,14 @@ Server (`.env`, see `.env.example` for the full list):
 | `JWT_EXPIRES_IN` | `7d` | token lifetime |
 | `CORS_ORIGIN` | `*` | set to the web client's URL in production; `*` is refused there |
 | `REDIS_URL` | empty | optional; pub/sub, the simulator lock, reaction counts and shared rate limits |
-| `GROQ_API_KEY` | empty | optional; every AI feature falls back to a template without it |
-| `GROQ_MODEL` | `qwen/qwen3.8-27b` | must be a model your key can reach — check `GET /v1/models` first |
-| `GROQ_BASE_URL` | `https://api.groq.com/openai/v1` | any OpenAI-compatible endpoint |
+| `LLM_PROVIDER` | `groq` | `groq`, `gemini` or `openrouter`; all three use the same OpenAI-compatible endpoint |
+| `GROQ_API_KEY` / `GEMINI_API_KEY` / `OPENROUTER_API_KEY` | empty | the key for the provider you picked; every AI feature falls back to a template without one |
+| `LLM_MODEL` | per provider | `qwen/qwen3.8-27b`, `gemini-2.5-flash`, `meta-llama/llama-3.3-70b-instruct`. Must be a model your key can reach — check `GET /v1/models` first |
+| `LLM_BASE_URL` | per provider | any other OpenAI-compatible endpoint |
 | `LLM_TIMEOUT_MS` | `2000` | budget for a call a fan is waiting on; after this, the fallback is used |
-| `COMMENTARY_TIMEOUT_MS` | `6000` | commentary is written after the ball has gone out, so it may wait longer |
-| `COMMENTARY_MODEL_RPM` | `6` | commentary lines a minute the model may write; `0` keeps commentary on templates |
+| `COMMENTARY_TIMEOUT_MS` | `12000` | commentary is written after the ball has gone out, so it may wait longer |
+| `COMMENTARY_BATCH_MS` | `12000` | how often one call writes the model lines for the balls that lack one; `0` keeps commentary on templates |
+| `COMMENTARY_BATCH_SIZE` | `12` | most balls in one of those calls |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | empty | optional; wicket push alerts. `npx web-push generate-vapid-keys` |
 | `VAPID_SUBJECT` | `mailto:alerts@krikbuzz.local` | contact address sent with each push |
 
@@ -366,8 +368,8 @@ and the run rate is `runs / (legalBalls / 6)` to two decimals.
 
 ## Test and load-test results
 
-331 tests across 21 files, all passing (`npm test`) — the 146 the brief asks for,
-plus 185 for the features beyond it and for the hardening:
+336 tests across 23 files, all passing (`npm test`) — the 146 the brief asks for,
+plus 190 for the features beyond it and for the hardening:
 
 | File | Covers |
 | --- | --- |
@@ -375,11 +377,13 @@ plus 185 for the features beyond it and for the hardening:
 | `predictions.unit.test.ts` | buckets, adjacency, points, runs in an over, tie-breaks |
 | `predictions.flow.test.ts` | locking, one call per over, exact/adjacent/none, double-scoring, leaderboard |
 | `api.contract.test.ts` | every endpoint: status codes, shapes, auth, admin-only simulate |
-| `chat.test.ts` | the 5-per-10s limit, moderation in English and Hinglish, history |
+| `chat.test.ts` | the 5-per-10s limit including the window reopening after ten seconds, moderation in English and Hinglish, history |
 | `hub.test.ts` | buffering, replay, dedupe, per-match isolation, closed sockets |
 | `replay.test.ts` | connect, receive, disconnect, reconnect with `since`, no gaps or duplicates |
 | `simulator.test.ts` | determinism, over rollover, new batters, innings end, cycles, restart |
-| `ai.test.ts` | commentary templates, model fallbacks, moderation fallback, the guardrail, the request a reasoning model is sent, how often the model may write a line |
+| `ai.test.ts` | commentary templates, model fallbacks, moderation fallback, the guardrail, the request a reasoning model is sent |
+| `commentaryBatch.test.ts` | one call for every waiting ball, the guardrail on each line, a failed call retried next cycle, the 429 stand-down, and the ball never waiting for the model |
+| `predictions.live.test.ts` | the whole journey: three fans predict, a second prediction is refused, the over locks on its first ball, and the leaderboard arrives over the socket with 10 and 3 |
 | `guardrail.test.ts` | numbers in an answer checked against the tool output |
 | `rateLimiter.test.ts` | the sliding window |
 | `winProbability.test.ts` | the resource table, bounds, wickets and boundaries, end-of-match values, turning points |
@@ -450,9 +454,15 @@ connected to the second instance received every ball the first one produced, in
 order and without duplicates, at a p50 of 7 ms — which only happens if the Redis
 fan-out is doing its job, since that instance bowls nothing itself.
 
+Checked again on 2026-12-25 with the current code: two instances on `:4501` and
+`:4502` sharing one Redis, a client on each, joined at the same `seq`. Both received
+**balls 25 to 32, identical and in order**, though only `:4501` held the simulator
+lock. A chat message posted to `:4501` and another posted to `:4502` **both reached
+the clients on both instances**.
+
 The shared rate limits were checked on the same pair: one fan posting chat messages
-alternately to `:4001` and `:4002` got `201` for messages one to five and **`429
-rate_limited` for the sixth**, from the instance that had only seen two of them. Both
+alternately to the two instances got `201` for messages one to five and **`429
+rate_limited` for the sixth**, from the instance that had only seen some of them. Both
 instances also answered `/api/ready` with `{"checks":{"mongo":"ok","redis":"ok"}}`.
 
 Note for PowerShell users: `npm run loadtest -- --url ...` loses the arguments,
@@ -592,8 +602,8 @@ returns the same thing for a fan who reloads instead.
 
 **Commentary in the fan's language.** A socket may ask for `lang=en`, `hi` or
 `hinglish`, and the choice is remembered per fan in the browser. Every ball gets a
-line in every active language; the model writes one of those lines an over and
-templates write the rest ([what the model actually writes](#what-the-model-actually-writes-and-how-often)).
+line in every active language the moment it is bowled, and a model line replaces it
+within a cycle ([what the model actually writes](#what-the-model-actually-writes-and-how-often)).
 Lines are generated **once per ball per active language, never per fan**: with 50 fans split across all
 three languages the queue produces three lines a ball, not fifty, and a language
 nobody is watching costs nothing. Each line is cached in `commentary` under
@@ -696,10 +706,10 @@ Four rules, each enforced in code rather than in a prompt:
    match — the router returns no tool and the endpoint replies "I can only answer from
    this match's data, and it doesn't cover that."
 4. **Commentary from the ball alone.** Each line is generated from that delivery's own
-   JSON and the score after it, nothing else. If the model takes longer than
-   `COMMENTARY_TIMEOUT_MS` (6 seconds, because the line is written after the ball has
-   already gone out) or fails, a template line built from the same fields is used, and
-   the line is always sent as a separate `commentary` message after the ball.
+   JSON and the score after it, nothing else — and every line the model writes goes
+   through the same number check before a fan sees it. The ball never waits for it:
+   the template goes out with the ball and the model line replaces it when the next
+   batch lands, as a separate `commentary` message carrying that ball's `ballSeq`.
 
 Moderation follows the same pattern: a local list runs before the model, the model
 is asked for strict JSON, and anything unparseable falls back to the local verdict.
@@ -725,22 +735,31 @@ caught inventing a number** — all five are one code path (`completeOrFallback`
 and `timeout`, so which path the app is really taking is never a guess. A fallback is
 not an error: nothing 500s and the fan sees a grounded line either way.
 
-**Commentary is deliberately not generated for every ball.** A free Groq key is
-metered: the key used here is allowed **100 requests a day and 8,000 tokens a minute
-per model** (the `x-ratelimit-*` headers on any response give your own numbers, and
-some models are also capped at 10 requests a minute). A ball every 2.5 seconds is 24
-commentary calls a minute on its own, before moderation and Ask the match take their
-share, so writing every line is not a thing a free key can do.
+**Every ball gets a model line, and no ball waits for one.** A ball every 2.5 seconds
+is 24 commentary calls a minute if each ball is written on its own, and a free
+provider key is metered in requests — the key used here allows **100 requests a day
+and 8,000 tokens a minute per model** (the `x-ratelimit-*` headers on any response
+give your own numbers). So the lines are written in batches instead:
 
-The model writes **one line an over per language** instead — spent on that over's
-first wicket or boundary, or on its last ball if the over was quiet — and the
-templates write the rest. A rolling per-minute ceiling (`COMMENTARY_MODEL_RPM`,
-default 6) sits behind that rule, so a shorter `BALL_INTERVAL_MS` cannot push the rate
-over the limit either. Measured over 52 balls at a 0.9 s interval: **6 lines from the
-model, 46 from templates, no 429s**. Even at one an over a free key's daily requests
-run out after a few hundred balls, and the feed simply carries on with templates —
-which is the same path it takes with no key at all. On a paid tier, raise
-`COMMENTARY_MODEL_RPM`.
+1. The ball is stored and broadcast. Its **template line goes out with it**, so the
+   feed is never waiting on a model.
+2. Every `COMMENTARY_BATCH_MS` (12 s), **one call** asks the model to write every ball
+   that still has no model line — up to `COMMENTARY_BATCH_SIZE` of them — as a JSON
+   object keyed by `seq`, from those balls' own facts and nothing else.
+3. Each returned line is checked by the number guardrail against **that ball's** facts.
+   A line that passes is stored and pushed as a `commentary` message, and the page
+   swaps the template for it; the ball feed itself does not move.
+4. A failed call, a missing line, or one the guardrail refuses leaves that ball queued
+   with its template showing, to be tried again next cycle. A `429` stands the batch
+   down for a minute. Nothing is ever left without a line.
+
+That turns 24 calls a minute into five, so a key that could never afford a line per
+ball can give every ball a line. Measured on a live run at 2 s a ball: **11 calls
+wrote 71 of 71 balls asked for**, no rejections, no rate limiting, and **42 of the
+last 50 balls** had a model line — the other 8 were bowled after the last cycle and
+were still showing their templates, which is the design rather than a gap. A socket
+watching for 32 s saw the pattern plainly: templates arriving with each ball, then a
+burst of model lines for the balls just before them.
 
 **Check what your own key does before judging the output:** `npm run llm:check` makes
 one real call per feature and prints, for each, whether the model answered or the
