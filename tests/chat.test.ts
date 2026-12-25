@@ -47,6 +47,48 @@ describe('chat rate limit', () => {
     expect(await ChatMessage.countDocuments()).toBe(5);
   });
 
+  /**
+   * The rule in full, on a fan who has never sent anything: five messages go
+   * through, the sixth is refused, and the fan is allowed again once the oldest
+   * of the five has aged out of the ten-second window. The wait is real rather
+   * than mocked, because the thing under test is the clock.
+   */
+  it('refuses the sixth message and allows the fan again once the window passes', async () => {
+    const fan = await makeUser('fan');
+
+    const firstAt = Date.now();
+    for (let i = 1; i <= 5; i += 1) {
+      const response = await post(fan.token, `inside the window ${i}`);
+      expect(response.status).toBe(201);
+    }
+
+    const blocked = await post(fan.token, 'the sixth');
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.error.code).toBe('rate_limited');
+    expect(blocked.body.error.message).toContain('5 messages per 10 seconds');
+    expect(blocked.body.error.details.retryAfterMs).toBeGreaterThan(0);
+    expect(blocked.body.error.details.retryAfterMs).toBeLessThanOrEqual(10_000);
+    // The refused message was never stored and never reached another fan.
+    expect(await ChatMessage.countDocuments()).toBe(5);
+
+    // Ask again until the window has slid far enough to admit one more.
+    let allowedAgainAfterMs = 0;
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const retry = await post(fan.token, 'after the window');
+      if (retry.status === 201) {
+        allowedAgainAfterMs = Date.now() - firstAt;
+        break;
+      }
+      expect(retry.status).toBe(429);
+    }
+
+    // It came back, and not before the first of the five had expired.
+    expect(allowedAgainAfterMs).toBeGreaterThanOrEqual(10_000);
+    expect(allowedAgainAfterMs).toBeLessThan(15_000);
+    expect(await ChatMessage.countDocuments()).toBe(6);
+  }, 30_000);
+
   it('limits each fan separately', async () => {
     const one = await makeUser('fan');
     const two = await makeUser('fan');
