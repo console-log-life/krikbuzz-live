@@ -16,6 +16,7 @@ import { closeSharedRedis } from './bus/redisClient.js';
 import { simulatorLock } from './bus/lock.js';
 import { simulator } from './sim/simulator.js';
 import { commentaryQueue } from './features/commentary.js';
+import { commentaryBatcher } from './features/commentaryBatch.js';
 
 /** How long a planned shutdown is allowed to take before the process exits anyway. */
 const SHUTDOWN_GRACE_MS = 10_000;
@@ -59,6 +60,9 @@ async function main(): Promise<void> {
   const isLeader = await simulatorLock.acquire();
   if (env.simulatorEnabled && isLeader) {
     simulator.start();
+    // The instance that bowls the balls is the one that writes their model
+    // commentary, so two instances cannot ask for the same lines twice.
+    commentaryBatcher.start();
   } else {
     logger.info('simulator not started on this instance', {
       enabled: env.simulatorEnabled,
@@ -97,6 +101,7 @@ async function main(): Promise<void> {
     hardStop.unref?.();
 
     simulator.stop();
+    commentaryBatcher.stop();
     hub.closeAll();
     wss.close();
     server.close();

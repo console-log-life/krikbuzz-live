@@ -2,7 +2,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { setLlmProvider, GroqProvider, LlmUnavailableError } from '../src/llm/index.js';
 import type { LlmProvider, LlmRequest, LlmResult } from '../src/llm/types.js';
 import {
-  CommentaryBudget,
   generateCommentary,
   templateLine,
   commentaryQueue,
@@ -362,52 +361,6 @@ describe('what the Groq provider asks for', () => {
 
     await expect(provider.complete({ messages: [{ role: 'user', content: '{}' }] })).rejects.toThrow(
       /empty completion/i,
-    );
-  });
-});
-
-describe('how often the model is allowed to write a line', () => {
-  it('spends the over on its first boundary and leaves the rest to templates', () => {
-    const budget = new CommentaryBudget(10);
-    expect(budget.allow(ball({ over: 4, ballInOver: 1, runsBat: 0 }), 'en')).toBe(false);
-    expect(budget.allow(ball({ over: 4, ballInOver: 2, runsBat: 6 }), 'en')).toBe(true);
-    // The over is spent, boundary or not.
-    expect(budget.allow(ball({ over: 4, ballInOver: 3, runsBat: 4 }), 'en')).toBe(false);
-    expect(budget.allow(ball({ over: 4, ballInOver: 6, runsBat: 1 }), 'en')).toBe(false);
-    // The next over gets its own line.
-    expect(budget.allow(ball({ over: 5, ballInOver: 1, runsBat: 4 }), 'en')).toBe(true);
-  });
-
-  it('falls back to the last ball of a quiet over', () => {
-    const budget = new CommentaryBudget(10);
-    for (const ballInOver of [1, 2, 3, 4, 5]) {
-      expect(budget.allow(ball({ over: 7, ballInOver, runsBat: 1 }), 'en')).toBe(false);
-    }
-    expect(budget.allow(ball({ over: 7, ballInOver: 6, runsBat: 1 }), 'en')).toBe(true);
-  });
-
-  it('counts each language separately, because each is its own call', () => {
-    const budget = new CommentaryBudget(10);
-    expect(budget.allow(ball({ over: 9, ballInOver: 6 }), 'en')).toBe(true);
-    expect(budget.allow(ball({ over: 9, ballInOver: 6 }), 'hi')).toBe(true);
-    expect(budget.allow(ball({ over: 9, ballInOver: 6 }), 'en')).toBe(false);
-  });
-
-  it('stops at the per-minute ceiling however fast the balls arrive', () => {
-    const budget = new CommentaryBudget(3);
-    const start = 1_000_000;
-    for (let over = 0; over < 3; over += 1) {
-      expect(budget.allow(ball({ over, ballInOver: 6 }), 'en', start + over)).toBe(true);
-    }
-    expect(budget.allow(ball({ over: 3, ballInOver: 6 }), 'en', start + 3)).toBe(false);
-    // A minute later the window has moved on.
-    expect(budget.allow(ball({ over: 4, ballInOver: 6 }), 'en', start + 60_001)).toBe(true);
-  });
-
-  it('never calls the model when the ceiling is zero', () => {
-    const budget = new CommentaryBudget(0);
-    expect(budget.allow(ball({ over: 1, ballInOver: 6, wicket: { kind: 'bowled', playerOut: 'A. Sethi' } }), 'en')).toBe(
-      false,
     );
   });
 });

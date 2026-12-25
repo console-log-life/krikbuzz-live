@@ -64,11 +64,11 @@ export const env = {
   llmTimeoutMs: num(process.env.LLM_TIMEOUT_MS, 2000),
   // Commentary is written after the ball has already gone out, so it can wait
   // longer than a call a fan is sitting in front of.
-  commentaryTimeoutMs: num(process.env.COMMENTARY_TIMEOUT_MS, 6000),
-  // How many commentary lines a minute the model is allowed to write. A free
-  // Groq key is metered in requests, and moderation and Ask the match need
-  // their share of them too.
-  commentaryModelRpm: num(process.env.COMMENTARY_MODEL_RPM, 6),
+  commentaryTimeoutMs: num(process.env.COMMENTARY_TIMEOUT_MS, 12000),
+  // How often the batch of balls still without a model line is sent, and how
+  // many balls go in one call. One call per cycle, whatever the ball rate.
+  commentaryBatchMs: num(process.env.COMMENTARY_BATCH_MS, 12000),
+  commentaryBatchSize: num(process.env.COMMENTARY_BATCH_SIZE, 12),
   demoMatchId: process.env.DEMO_MATCH_ID ?? 'demo',
   ballIntervalMs: num(process.env.BALL_INTERVAL_MS, 2500),
   oversPerInnings: num(process.env.OVERS_PER_INNINGS, 20),

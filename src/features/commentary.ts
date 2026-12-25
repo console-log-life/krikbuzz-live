@@ -6,6 +6,8 @@ import { completeOrFallback } from '../llm/index.js';
 import { eventBus } from '../bus/eventBus.js';
 import { hub } from '../ws/hub.js';
 import { checkNumbers } from './guardrail.js';
+import { ballFacts, isNotable } from './commentaryFacts.js';
+import { commentaryBatcher } from './commentaryBatch.js';
 import {
   LANGUAGE_INSTRUCTIONS,
   templateLineFor,
@@ -13,6 +15,7 @@ import {
 } from './commentaryTemplates.js';
 
 export { LANGUAGES, LANGUAGE_LABELS, isLang, templateLineFor, type Lang } from './commentaryTemplates.js';
+export { ballFacts, isNotable } from './commentaryFacts.js';
 
 /**
  * The English template line for a ball. Kept as its own export because it is the
@@ -28,26 +31,6 @@ const SYSTEM_PROMPT = [
   'tournaments, records or history that are not in it. Never invent numbers.',
   'Reply with one sentence, at most 25 words, no quotes, no emoji.',
 ].join(' ');
-
-/** Exactly what the model is allowed to know about the ball. */
-export function ballFacts(ball: BallPayload): Record<string, unknown> {
-  return {
-    over: `${ball.over}.${ball.ballInOver}`,
-    bowler: ball.bowler,
-    batter: ball.batter,
-    runsOffBat: ball.runsBat,
-    extras: ball.extras,
-    wicket: ball.wicket,
-    legalDelivery: ball.isLegal,
-    scoreAfterBall: ball.score,
-    battingTeam: ball.battingTeam,
-  };
-}
-
-/** A ball worth a line even on a metered connection: a wicket or a boundary. */
-export function isNotable(ball: BallPayload): boolean {
-  return Boolean(ball.wicket) || ball.runsBat === 4 || ball.runsBat === 6;
-}
 
 export async function generateCommentary(
   ball: BallPayload,
@@ -92,72 +75,24 @@ export async function generateCommentary(
   return { text: outcome.value, source: 'llm' };
 }
 
-/** The last legal ball of an over: 1 to 6, extras keeping the number they were bowled at. */
-function isLastOfOver(ball: BallPayload): boolean {
-  return ball.isLegal && ball.ballInOver >= 6;
-}
-
-/**
- * Decides which balls the model is allowed to write about.
- *
- * Groq's free tier allows ten requests a minute for the whole app. A ball every
- * 2.5 seconds is twenty-four commentary calls a minute on its own, before
- * moderation and Ask the match take their share, so the model cannot write
- * every line and pretending otherwise just buys 429s and fallbacks.
- *
- * It writes one line an over instead, spent on the first wicket or boundary of
- * that over — the ball anyone would want a real line for — or on the over's
- * last ball if nothing happened. A rolling per-minute ceiling sits behind that,
- * so a shorter BALL_INTERVAL_MS cannot push the rate past the limit either.
- * Every other ball gets the template, which is what the feed has always shown
- * when the model is unavailable.
- */
-export class CommentaryBudget {
-  private readonly spentOvers = new Map<string, number>();
-  private recent: number[] = [];
-
-  constructor(private readonly maxPerMinute: number = env.commentaryModelRpm) {}
-
-  allow(ball: BallPayload, lang: Lang, now = Date.now()): boolean {
-    if (this.maxPerMinute <= 0) return false;
-    if (!isNotable(ball) && !isLastOfOver(ball)) return false;
-
-    const key = `${ball.matchId}:${lang}:${ball.cycle}:${ball.innings}:${ball.over}`;
-    if (this.spentOvers.has(key)) return false;
-
-    this.recent = this.recent.filter((at) => now - at < 60_000);
-    if (this.recent.length >= this.maxPerMinute) return false;
-
-    this.recent.push(now);
-    this.spentOvers.set(key, now);
-    this.forget(now);
-    return true;
-  }
-
-  /** Overs already bowled cannot come round again; keep the map from growing. */
-  private forget(now: number): void {
-    if (this.spentOvers.size <= 240) return;
-    for (const [key, at] of this.spentOvers) {
-      if (now - at > 600_000) this.spentOvers.delete(key);
-    }
-  }
-}
-
 /**
  * A single-file queue that runs after the ball has already gone out. The
- * simulator calls `enqueueCommentary` and returns immediately, so a slow model
- * can never delay the feed; at worst a line arrives a moment after its ball.
+ * simulator calls `enqueueCommentary` and returns immediately, so nothing in
+ * this file can delay the feed.
  *
  * One line is produced per ball per language in use — never per fan. English is
  * always produced because it is the stored history and the default for any client
  * that does not ask for anything else; every other language is produced only while
  * at least one connected fan is reading it.
+ *
+ * The line written here is the template. Every ball is then handed to
+ * `commentaryBatcher`, which asks the model for all of them at once and pushes
+ * a replacement when a line passes the guardrail; see `commentaryBatch.ts`.
  */
 class CommentaryQueue {
   private readonly pending: BallPayload[] = [];
   private draining = false;
   private readonly maxPending = 60;
-  private readonly budget = new CommentaryBudget();
 
   push(ball: BallPayload): void {
     if (this.pending.length >= this.maxPending) {
@@ -198,12 +133,13 @@ class CommentaryQueue {
 
         for (const lang of this.languagesFor(ball.matchId)) {
           try {
-            const { text, source } = this.budget.allow(ball, lang)
-              ? await generateCommentary(ball, lang)
-              : { text: templateLineFor(ball, lang), source: 'template' as const };
+            // The template goes out now, so every ball has a line immediately.
+            // The model line for this ball is written by the next batch and
+            // replaces this one on the page when it arrives.
+            const text = templateLineFor(ball, lang);
             await Commentary.updateOne(
               { matchId: ball.matchId, ballSeq: ball.seq, lang },
-              { $set: { text, source } },
+              { $set: { text, source: 'template' } },
               { upsert: true },
             );
             eventBus.publishEvent(ball.matchId, {
@@ -211,10 +147,11 @@ class CommentaryQueue {
               matchId: ball.matchId,
               ballSeq: ball.seq,
               text,
-              source,
+              source: 'template',
               lang,
               notable,
             });
+            commentaryBatcher.add(ball, lang);
           } catch (err) {
             logger.warn('commentary failed', {
               seq: ball.seq,
