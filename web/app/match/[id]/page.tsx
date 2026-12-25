@@ -157,7 +157,7 @@ export default function MatchCentrePage({ params }: { params: Promise<{ id: stri
               />
               <Leaderboard rows={feed.leaderboard} loading={feed.loading} />
               <MatchLeagues matchId={id} boards={feed.leagueBoards} />
-              <AskBox matchId={id} />
+              <AskBox matchId={id} lang={lang} />
               <ChatPanel matchId={id} messages={feed.chat} loading={feed.loading} />
             </>
           ) : (

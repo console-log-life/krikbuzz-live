@@ -1,9 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { ApiError, api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { usePreference } from '@/lib/usePreference';
+import { useSpeech, useVoiceInput } from '@/lib/useVoice';
+import type { Lang } from '@/lib/types';
 
 const SUGGESTIONS = [
   'What is the score?',
@@ -12,56 +15,47 @@ const SUGGESTIONS = [
   'How many sixes have been hit?',
 ];
 
-/** Minimal typing for the browser speech API, which TypeScript does not ship. */
-interface SpeechRecognitionLike {
-  lang: string;
-  interimResults: boolean;
-  start: () => void;
-  stop: () => void;
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onend: (() => void) | null;
-  onerror: (() => void) | null;
-}
+/**
+ * Speech recognition hears Hindi as Hindi; the answers themselves are built in
+ * English from the stored balls, so that is what is read back.
+ */
+const RECOGNITION_LANG: Record<Lang, string> = {
+  en: 'en-IN',
+  hi: 'hi-IN',
+  hinglish: 'en-IN',
+};
 
-export function AskBox({ matchId }: { matchId: string }) {
+export function AskBox({ matchId, lang = 'en' }: { matchId: string; lang?: Lang }) {
   const { token, user } = useAuth();
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [listening, setListening] = useState(false);
-  const [voiceSupported, setVoiceSupported] = useState(false);
-  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
-
-  useEffect(() => {
-    const api = (window as unknown as {
-      SpeechRecognition?: new () => SpeechRecognitionLike;
-      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
-    });
-    const Recognition = api.SpeechRecognition ?? api.webkitSpeechRecognition;
-    if (!Recognition) return;
-    setVoiceSupported(true);
-    const recognition = new Recognition();
-    recognition.lang = 'en-IN';
-    recognition.interimResults = false;
-    recognition.onresult = (event) => {
-      const transcript = event.results[0]?.[0]?.transcript ?? '';
-      if (transcript) setQuestion(transcript);
-    };
-    recognition.onend = () => setListening(false);
-    recognition.onerror = () => setListening(false);
-    recognitionRef.current = recognition;
-    return () => recognition.stop();
-  }, []);
+  // Answers are only read out when the question was asked out loud, and the fan
+  // can turn even that off. A typed question is never answered aloud.
+  const [readAloud, setReadAloud] = usePreference<'on' | 'off'>('askAloud', 'on', ['on', 'off']);
+  const askedByVoice = useRef(false);
+  const speaker = useSpeech('en-IN');
+  const voice = useVoiceInput({
+    lang: RECOGNITION_LANG[lang],
+    onResult: (transcript) => {
+      // Heard it: show what was said and ask, without a button press.
+      setQuestion(transcript);
+      askedByVoice.current = true;
+      void ask(transcript);
+    },
+  });
 
   const ask = async (text: string) => {
     if (!token || text.trim().length < 3) return;
     setAsking(true);
     setError(null);
     setAnswer(null);
+    speaker.cancel();
     try {
       const result = await api.ask(matchId, token, text.trim());
       setAnswer(result.answer);
+      if (askedByVoice.current && readAloud === 'on') speaker.speak(result.answer);
     } catch (err) {
       const apiError = err as ApiError;
       setError(
@@ -110,28 +104,22 @@ export function AskBox({ matchId }: { matchId: string }) {
             className="input"
             value={question}
             maxLength={300}
-            onChange={(event) => setQuestion(event.target.value)}
+            onChange={(event) => {
+            askedByVoice.current = false;
+            setQuestion(event.target.value);
+          }}
             placeholder="Who is the top scorer?"
             aria-describedby="ask-help"
           />
-          {voiceSupported && (
+          {voice.supported && (
             <button
               type="button"
               className="btn-ghost"
-              aria-pressed={listening}
-              aria-label={listening ? 'Stop voice input' : 'Ask by voice'}
-              onClick={() => {
-                if (!recognitionRef.current) return;
-                if (listening) {
-                  recognitionRef.current.stop();
-                  setListening(false);
-                } else {
-                  setListening(true);
-                  recognitionRef.current.start();
-                }
-              }}
+              aria-pressed={voice.listening}
+              aria-label={voice.listening ? 'Stop listening' : 'Ask by voice'}
+              onClick={() => (voice.listening ? voice.stop() : voice.start())}
             >
-              {listening ? 'Listening…' : 'Voice'}
+              {voice.listening ? 'Listening…' : 'Voice'}
             </button>
           )}
           <button type="submit" className="btn-primary" disabled={asking || question.trim().length < 3}>
@@ -140,8 +128,43 @@ export function AskBox({ matchId }: { matchId: string }) {
         </div>
         <p id="ask-help" className="mt-1 text-xs text-white/60">
           Answers come only from this match&apos;s recorded data.
+          {voice.supported && ' Ask by voice and the answer is read back.'}
         </p>
       </form>
+
+      {voice.supported && (
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-white/60" aria-live="polite">
+            {voice.listening
+              ? voice.interim
+                ? `Heard: ${voice.interim}`
+                : 'Listening… ask your question.'
+              : speaker.speaking
+                ? 'Reading the answer out.'
+                : ''}
+          </p>
+          {speaker.supported && (
+            <label className="flex items-center gap-2 text-xs text-white/60">
+              <input
+                type="checkbox"
+                checked={readAloud === 'on'}
+                onChange={(event) => {
+                  const next = event.target.checked ? 'on' : 'off';
+                  setReadAloud(next);
+                  if (next === 'off') speaker.cancel();
+                }}
+              />
+              Read answers aloud
+            </label>
+          )}
+        </div>
+      )}
+
+      {voice.error && (
+        <p className="mt-2 text-xs text-amber-300" role="status">
+          {voice.error}
+        </p>
+      )}
 
       <ul className="mt-3 flex flex-wrap gap-2">
         {SUGGESTIONS.map((suggestion) => (
@@ -150,6 +173,7 @@ export function AskBox({ matchId }: { matchId: string }) {
               type="button"
               className="rounded-full border border-white/15 px-3 py-1 text-xs text-pitch-100 hover:bg-white/10"
               onClick={() => {
+                askedByVoice.current = false;
                 setQuestion(suggestion);
                 void ask(suggestion);
               }}
@@ -162,7 +186,20 @@ export function AskBox({ matchId }: { matchId: string }) {
 
       <div aria-live="polite" className="mt-3">
         {asking && <p className="text-sm text-white/50">Looking it up…</p>}
-        {answer && <p className="rounded-lg bg-white/5 px-3 py-2 text-sm">{answer}</p>}
+        {answer && (
+          <div className="rounded-lg bg-white/5 px-3 py-2 text-sm">
+            <p>{answer}</p>
+            {speaker.supported && (
+              <button
+                type="button"
+                className="mt-2 text-xs font-semibold text-pitch-300 underline"
+                onClick={() => (speaker.speaking ? speaker.cancel() : speaker.speak(answer))}
+              >
+                {speaker.speaking ? 'Stop reading' : 'Read this out'}
+              </button>
+            )}
+          </div>
+        )}
         {error && (
           <p className="text-sm text-red-400" role="alert">
             {error}

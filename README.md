@@ -62,12 +62,14 @@ API and the client and fills the match with a few fans, then
 5. **Tap a reaction** under the latest ball. The noise meter moves within a second.
    Tap a different emoji — the count *moves*, it does not double.
 6. **Ask the match.** “Who is the top scorer?” is answered from the stored balls.
-   “Who will win the World Cup?” is refused, on purpose.
+   “Who will win the World Cup?” is refused, on purpose. In Chrome or Edge, press
+   **Voice** and say it instead: the question submits itself and the answer is read
+   back.
 7. **Turn on Data Saver** in the header and watch the “Data saved this match” line.
    Same feed, about 68% fewer bytes.
 8. **Check the plumbing.** `GET /api/health` → `{"status":"ok"}`;
    `GET /api/ready` → the Mongo (and Redis) checks the platform uses. `npm test` runs
-   **336 tests** in about a minute, and `npm run e2e` another ten in a real browser.
+   **336 tests** in about a minute, and `npm run e2e` another fourteen in a real browser.
 
 For the reasoning behind each feature, the exact files and the scaling answers, see
 **[docs/WALKTHROUGH.md](docs/WALKTHROUGH.md)**.
@@ -836,7 +838,7 @@ the counter writes batched per instance before they reach Redis.
 
 ## End-to-end tests
 
-Ten Playwright tests drive a real Chromium against the real server and the real web
+Fourteen Playwright tests drive a real Chromium against the real server and the real web
 client — no mocks anywhere. They start both servers themselves; the only thing that has
 to be running already is MongoDB.
 
@@ -855,8 +857,10 @@ abuse, calling an
 over and seeing the call locked when that over starts, asking a question that is
 answered from the match and one that is refused; tapping a reaction and watching the
 crowd meter; creating a league and having a second browser join it with the code; the
-admin pausing and restarting the match from `/admin`; and a fan being kept out of
-`/admin`.
+admin pausing and restarting the match from `/admin`; a fan being kept out of
+`/admin`; and asking by voice — a spoken question submitting itself, the answer read
+back, a typed question left unspoken, a refused microphone explaining itself, and the
+controls absent in a browser without speech recognition.
 
 They run against the match at **one ball a second** (`playwright.config.ts`) so an over
 takes six seconds, which is what makes the prediction-lock and reconnect tests quick.
@@ -1015,8 +1019,20 @@ once.
   deleted rather than retried. Without `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` the
   feature reports itself off with the reason, and the page falls back to raising the
   notification itself while it is open.
-- **Voice input.** The "Ask the match" box uses the Web Speech API where the browser
-  supports it.
+- **Ask the match out loud.** The voice button listens, shows what it is hearing as
+  you speak, and sends the finished sentence as the question by itself — no button
+  press to submit. The answer is then read back, because a fan watching a match is
+  not looking at the page. Only a spoken question is answered aloud; a typed one
+  stays silent unless you press **Read this out**, and the “Read answers aloud” tick
+  box is remembered. Recognition follows the commentary language (`hi-IN` for Hindi,
+  `en-IN` otherwise) while answers are read in English, which is the language they
+  are written in. Both halves are the Web Speech API: present in Chrome, Edge and
+  Chrome on Android, absent in Firefox, and recognition is unreliable in iOS Safari.
+  Where it is missing the controls are not rendered at all and the text box answers
+  the same questions; where the microphone is refused, the reason says to type
+  instead. [`web/lib/useVoice.ts`](web/lib/useVoice.ts) holds both hooks, and
+  [`e2e/voice.spec.ts`](e2e/voice.spec.ts) drives the whole path with the browser's
+  speech APIs replaced — headless Chromium has no microphone.
 - **Accessibility.** Semantic landmarks, labels on every input, a visible focus ring,
   a skip link, keyboard-operable controls, and an `aria-live="polite"` region that
   announces each new ball.
