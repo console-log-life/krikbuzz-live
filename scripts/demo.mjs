@@ -29,6 +29,8 @@ const MATCH = process.env['DEMO_MATCH_ID'] ?? 'demo';
 
 const children = [];
 let stopping = false;
+/** Set only when this run brought containers up, so shutdown can say so. */
+let startedContainers = false;
 
 const step = (text) => console.log(`\n\u2022 ${text}`);
 const note = (text) => console.log(`  ${text}`);
@@ -57,14 +59,21 @@ async function waitFor(label, check, { tries = 60, waitMs = 1_000 } = {}) {
   throw new Error(`${label} did not come up in ${Math.round((tries * waitMs) / 1000)}s.`);
 }
 
-async function run(command, args, options = {}) {
-  const child = spawn(command, args, { cwd: root, shell: true, stdio: 'inherit', ...options });
+/**
+ * The whole command goes in one string and the argument array stays empty.
+ * Node warns (DEP0190) when arguments are passed alongside `shell: true`
+ * because the shell, not Node, splits them, and the shell is not optional
+ * here: npm is a `.cmd` on Windows, which Node refuses to spawn without one.
+ * Nothing interpolated into these commands comes from outside this file.
+ */
+async function run(commandLine, options = {}) {
+  const child = spawn(commandLine, [], { cwd: root, shell: true, stdio: 'inherit', ...options });
   const [code] = await once(child, 'exit');
   return code === 0;
 }
 
-function start(name, command, args, options = {}) {
-  const child = spawn(command, args, {
+function start(name, commandLine, options = {}) {
+  const child = spawn(commandLine, [], {
     cwd: root,
     shell: true,
     stdio: ['ignore', 'inherit', 'inherit'],
@@ -83,6 +92,7 @@ function start(name, command, args, options = {}) {
 function shutdown(code) {
   if (stopping) return;
   stopping = true;
+  const stopped = children.map(({ name }) => name.replace(/^The /, 'the '));
   for (const { child } of children) {
     try {
       if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/t', '/f']);
@@ -91,8 +101,12 @@ function shutdown(code) {
       /* already gone */
     }
   }
-  console.log('\nStopped the API and the web client.');
-  console.log('The containers are still up; `docker compose down` puts them away.');
+  // Only what this run actually did: a failure in the first step has nothing
+  // to stop, and may not have started a container either.
+  if (stopped.length > 0) console.log(`\nStopped ${stopped.join(' and ')}.`);
+  if (startedContainers) {
+    console.log('The containers are still up; `docker compose down` puts them away.');
+  }
   setTimeout(() => process.exit(code), 500);
 }
 
@@ -141,12 +155,13 @@ async function bringUpDatabases() {
   // service, starting the container would just fight it for the port.
   const wanted = [!mongo ? 'mongo' : null, !redis ? 'redis' : null].filter(Boolean);
   note(`Starting ${wanted.join(' and ')} with Docker.`);
-  const ok = await run('docker', ['compose', 'up', '-d', ...wanted]);
+  const ok = await run(['docker', 'compose', 'up', '-d', ...wanted].join(' '));
   if (!ok && !(await portOpen(27017))) {
     throw new Error(
       'Could not start the databases. Start Docker Desktop, or run a local mongod on 27017 and try again.',
     );
   }
+  startedContainers = true;
   await waitFor('Mongo', () => portOpen(27017));
   if (!(await portOpen(6379))) {
     note('Redis is not up. That is fine - a single instance works without it.');
@@ -287,7 +302,7 @@ async function main() {
   const { adminEmail, adminPassword } = ensureEnv();
 
   step('Starting the API');
-  start('The API', 'npm', ['run', 'dev']);
+  start('The API', 'npm run dev');
   await waitFor('The API', apiReady, { tries: 90 });
   note(`${API}/api/health is answering.`);
   await waitFor('The simulator', ballsFlowing, { tries: 60 });
@@ -297,7 +312,7 @@ async function main() {
   await seed();
 
   step('Starting the web client');
-  start('The web client', 'npm', ['run', 'dev'], { cwd: resolve(root, 'web') });
+  start('The web client', 'npm run dev', { cwd: resolve(root, 'web') });
   await waitFor('The web client', async () => {
     try {
       return (await fetch(WEB)).ok;
