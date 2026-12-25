@@ -8,7 +8,7 @@
 
 - **Server** — Node 22+, TypeScript, Express, raw WebSockets (`ws`), MongoDB, optional Redis
 - **Web** — Next.js App Router, TypeScript, Tailwind, mobile first
-- **Tests** — Vitest and Supertest, 319 tests, plus a WebSocket load-test script
+- **Tests** — Vitest and Supertest, 331 tests, plus a WebSocket load-test script
 
 On top of the brief it also carries a live win probability with turning points, a
 "Kya chhoota?" recap for fans who reconnect, commentary in English, Hindi and
@@ -67,7 +67,7 @@ API and the client and fills the match with a few fans, then
    Same feed, about 68% fewer bytes.
 8. **Check the plumbing.** `GET /api/health` → `{"status":"ok"}`;
    `GET /api/ready` → the Mongo (and Redis) checks the platform uses. `npm test` runs
-   **319 tests** in about 45 seconds, and `npm run e2e` another ten in a real browser.
+   **331 tests** in about 45 seconds, and `npm run e2e` another ten in a real browser.
 
 For the reasoning behind each feature, the exact files and the scaling answers, see
 **[docs/WALKTHROUGH.md](docs/WALKTHROUGH.md)**.
@@ -249,8 +249,12 @@ Server (`.env`, see `.env.example` for the full list):
 | `JWT_EXPIRES_IN` | `7d` | token lifetime |
 | `CORS_ORIGIN` | `*` | set to the web client's URL in production; `*` is refused there |
 | `REDIS_URL` | empty | optional; pub/sub, the simulator lock, reaction counts and shared rate limits |
-| `GROQ_API_KEY` | empty | optional; every AI feature falls back without it |
-| `LLM_TIMEOUT_MS` | `2000` | after this, the fallback is used |
+| `GROQ_API_KEY` | empty | optional; every AI feature falls back to a template without it |
+| `GROQ_MODEL` | `qwen/qwen3.8-27b` | must be a model your key can reach — check `GET /v1/models` first |
+| `GROQ_BASE_URL` | `https://api.groq.com/openai/v1` | any OpenAI-compatible endpoint |
+| `LLM_TIMEOUT_MS` | `2000` | budget for a call a fan is waiting on; after this, the fallback is used |
+| `COMMENTARY_TIMEOUT_MS` | `6000` | commentary is written after the ball has gone out, so it may wait longer |
+| `COMMENTARY_MODEL_RPM` | `6` | commentary lines a minute the model may write; `0` keeps commentary on templates |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | empty | optional; wicket push alerts. `npx web-push generate-vapid-keys` |
 | `VAPID_SUBJECT` | `mailto:alerts@krikbuzz.local` | contact address sent with each push |
 
@@ -362,8 +366,8 @@ and the run rate is `runs / (legalBalls / 6)` to two decimals.
 
 ## Test and load-test results
 
-319 tests across 21 files, all passing (`npm test`) — the 146 the brief asks for,
-plus 173 for the features beyond it and for the hardening:
+331 tests across 21 files, all passing (`npm test`) — the 146 the brief asks for,
+plus 185 for the features beyond it and for the hardening:
 
 | File | Covers |
 | --- | --- |
@@ -375,7 +379,7 @@ plus 173 for the features beyond it and for the hardening:
 | `hub.test.ts` | buffering, replay, dedupe, per-match isolation, closed sockets |
 | `replay.test.ts` | connect, receive, disconnect, reconnect with `since`, no gaps or duplicates |
 | `simulator.test.ts` | determinism, over rollover, new batters, innings end, cycles, restart |
-| `ai.test.ts` | commentary templates, model fallbacks, moderation fallback, the guardrail |
+| `ai.test.ts` | commentary templates, model fallbacks, moderation fallback, the guardrail, the request a reasoning model is sent, how often the model may write a line |
 | `guardrail.test.ts` | numbers in an answer checked against the tool output |
 | `rateLimiter.test.ts` | the sliding window |
 | `winProbability.test.ts` | the resource table, bounds, wickets and boundaries, end-of-match values, turning points |
@@ -587,8 +591,10 @@ flushed, so it can never delay a delivery. `GET /api/matches/:id/catchup?since=<
 returns the same thing for a fan who reloads instead.
 
 **Commentary in the fan's language.** A socket may ask for `lang=en`, `hi` or
-`hinglish`, and the choice is remembered per fan in the browser. Lines are generated
-**once per ball per active language, never per fan**: with 50 fans split across all
+`hinglish`, and the choice is remembered per fan in the browser. Every ball gets a
+line in every active language; the model writes one of those lines an over and
+templates write the rest ([what the model actually writes](#what-the-model-actually-writes-and-how-often)).
+Lines are generated **once per ball per active language, never per fan**: with 50 fans split across all
 three languages the queue produces three lines a ball, not fifty, and a language
 nobody is watching costs nothing. Each line is cached in `commentary` under
 `(matchId, ballSeq, lang)`. Hindi and Hinglish have hand-written templates for every
@@ -690,14 +696,63 @@ Four rules, each enforced in code rather than in a prompt:
    match — the router returns no tool and the endpoint replies "I can only answer from
    this match's data, and it doesn't cover that."
 4. **Commentary from the ball alone.** Each line is generated from that delivery's own
-   JSON and the score after it, nothing else. If the model takes longer than two
-   seconds or fails, a template line built from the same fields is used, and the line
-   is always sent as a separate `commentary` message after the ball has gone out.
+   JSON and the score after it, nothing else. If the model takes longer than
+   `COMMENTARY_TIMEOUT_MS` (6 seconds, because the line is written after the ball has
+   already gone out) or fails, a template line built from the same fields is used, and
+   the line is always sent as a separate `commentary` message after the ball.
 
 Moderation follows the same pattern: a local list runs before the model, the model
 is asked for strict JSON, and anything unparseable falls back to the local verdict.
 With no `GROQ_API_KEY` at all, every one of these features still works — the suite
 runs that way.
+
+### What the model actually writes, and how often
+
+Five features call the model. Each one has a fallback that produces the same kind of
+output from the same data, and the fallback is the normal path more often than not.
+
+| Feature | What the model is asked for | What happens without it |
+| --- | --- | --- |
+| Commentary | one sentence about one delivery, in `en`, `hi` or `hinglish` | a hand-written template line per outcome, per language |
+| Moderation | strict JSON: allow or block, and why | a local word list and a length check, which run first anyway |
+| Ask the match | pick one stat tool, then phrase that tool's output | keyword routing to the same tool, then a template sentence |
+| Catch-up recap | rewrite the gap's computed facts as prose | the computed recap, sent as it is |
+| Innings summary | three highlights from the innings' computed facts | the same highlights, templated |
+
+**It falls back whenever the model is slow, unreachable, rate-limited, off-format or
+caught inventing a number** — all five are one code path (`completeOrFallback`), and
+`GET /api/metrics` counts them per feature under `llm`, split into `llm`, `fallback`
+and `timeout`, so which path the app is really taking is never a guess. A fallback is
+not an error: nothing 500s and the fan sees a grounded line either way.
+
+**Commentary is deliberately not generated for every ball.** A free Groq key is
+metered: the key used here is allowed **100 requests a day and 8,000 tokens a minute
+per model** (the `x-ratelimit-*` headers on any response give your own numbers, and
+some models are also capped at 10 requests a minute). A ball every 2.5 seconds is 24
+commentary calls a minute on its own, before moderation and Ask the match take their
+share, so writing every line is not a thing a free key can do.
+
+The model writes **one line an over per language** instead — spent on that over's
+first wicket or boundary, or on its last ball if the over was quiet — and the
+templates write the rest. A rolling per-minute ceiling (`COMMENTARY_MODEL_RPM`,
+default 6) sits behind that rule, so a shorter `BALL_INTERVAL_MS` cannot push the rate
+over the limit either. Measured over 52 balls at a 0.9 s interval: **6 lines from the
+model, 46 from templates, no 429s**. Even at one an over a free key's daily requests
+run out after a few hundred balls, and the feed simply carries on with templates —
+which is the same path it takes with no key at all. On a paid tier, raise
+`COMMENTARY_MODEL_RPM`.
+
+**Check what your own key does before judging the output:** `npm run llm:check` makes
+one real call per feature and prints, for each, whether the model answered or the
+template did. On the key used here it reports **7 of 9 checks answered by the model**
+(the other two never reach it: the local word list catches an abusive line in 1 ms,
+and the router refuses an out-of-scope question before any call). Not every Groq
+account can reach every model — if the configured `GROQ_MODEL` is not on your key,
+every feature quietly serves its fallback and the check is how you find out:
+
+```bash
+curl -H "Authorization: Bearer $GROQ_API_KEY" https://api.groq.com/openai/v1/models
+```
 
 ## What breaks first at 100,000 fans
 

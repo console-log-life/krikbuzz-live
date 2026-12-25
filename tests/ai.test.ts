@@ -1,7 +1,13 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLlmProvider, GroqProvider, LlmUnavailableError } from '../src/llm/index.js';
 import type { LlmProvider, LlmRequest, LlmResult } from '../src/llm/types.js';
-import { generateCommentary, templateLine, commentaryQueue, enqueueCommentary } from '../src/features/commentary.js';
+import {
+  CommentaryBudget,
+  generateCommentary,
+  templateLine,
+  commentaryQueue,
+  enqueueCommentary,
+} from '../src/features/commentary.js';
 import { moderateChat } from '../src/features/moderation.js';
 import { askMatch, REFUSAL } from '../src/features/ask.js';
 import { STAT_TOOLS, findTool, toolCatalogue } from '../src/features/askTools.js';
@@ -303,5 +309,105 @@ describe('askMatch', () => {
     expect(result.tool).toBe('current_score');
     expect(result.source).toBe('template');
     expect(result.answer).toContain('10');
+  });
+});
+
+describe('what the Groq provider asks for', () => {
+  /** Captures the request body instead of leaving the machine. */
+  function capture(reply: string): { body: () => Record<string, unknown> } {
+    let sent: Record<string, unknown> = {};
+    vi.stubGlobal('fetch', async (_url: string, init: { body: string }) => {
+      sent = JSON.parse(init.body) as Record<string, unknown>;
+      return {
+        ok: true,
+        json: async () => ({ choices: [{ message: { content: reply } }] }),
+      };
+    });
+    return { body: () => sent };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('gives a reasoning model room to think and asks it to think as little as possible', async () => {
+    const captured = capture('Deshmukh clears the rope.');
+    const provider = new GroqProvider('test-key', 'openai/gpt-oss-20b', 'https://example.test/v1');
+
+    const result = await provider.complete({
+      messages: [{ role: 'user', content: '{}' }],
+      maxTokens: 110,
+    });
+
+    expect(result.text).toBe('Deshmukh clears the rope.');
+    // Without the headroom the model spends the whole budget reasoning and
+    // returns an empty line, which is what used to happen.
+    expect(captured.body().max_tokens).toBe(510);
+    expect(captured.body().reasoning_effort).toBe('low');
+  });
+
+  it('leaves a model that does not reason exactly as it was', async () => {
+    const captured = capture('Deshmukh clears the rope.');
+    const provider = new GroqProvider('test-key', 'llama-3.3-70b-versatile', 'https://example.test/v1');
+
+    await provider.complete({ messages: [{ role: 'user', content: '{}' }], maxTokens: 110 });
+
+    expect(captured.body().max_tokens).toBe(110);
+    expect(captured.body().reasoning_effort).toBeUndefined();
+  });
+
+  it('still refuses an empty completion', async () => {
+    capture('   ');
+    const provider = new GroqProvider('test-key', 'openai/gpt-oss-20b', 'https://example.test/v1');
+
+    await expect(provider.complete({ messages: [{ role: 'user', content: '{}' }] })).rejects.toThrow(
+      /empty completion/i,
+    );
+  });
+});
+
+describe('how often the model is allowed to write a line', () => {
+  it('spends the over on its first boundary and leaves the rest to templates', () => {
+    const budget = new CommentaryBudget(10);
+    expect(budget.allow(ball({ over: 4, ballInOver: 1, runsBat: 0 }), 'en')).toBe(false);
+    expect(budget.allow(ball({ over: 4, ballInOver: 2, runsBat: 6 }), 'en')).toBe(true);
+    // The over is spent, boundary or not.
+    expect(budget.allow(ball({ over: 4, ballInOver: 3, runsBat: 4 }), 'en')).toBe(false);
+    expect(budget.allow(ball({ over: 4, ballInOver: 6, runsBat: 1 }), 'en')).toBe(false);
+    // The next over gets its own line.
+    expect(budget.allow(ball({ over: 5, ballInOver: 1, runsBat: 4 }), 'en')).toBe(true);
+  });
+
+  it('falls back to the last ball of a quiet over', () => {
+    const budget = new CommentaryBudget(10);
+    for (const ballInOver of [1, 2, 3, 4, 5]) {
+      expect(budget.allow(ball({ over: 7, ballInOver, runsBat: 1 }), 'en')).toBe(false);
+    }
+    expect(budget.allow(ball({ over: 7, ballInOver: 6, runsBat: 1 }), 'en')).toBe(true);
+  });
+
+  it('counts each language separately, because each is its own call', () => {
+    const budget = new CommentaryBudget(10);
+    expect(budget.allow(ball({ over: 9, ballInOver: 6 }), 'en')).toBe(true);
+    expect(budget.allow(ball({ over: 9, ballInOver: 6 }), 'hi')).toBe(true);
+    expect(budget.allow(ball({ over: 9, ballInOver: 6 }), 'en')).toBe(false);
+  });
+
+  it('stops at the per-minute ceiling however fast the balls arrive', () => {
+    const budget = new CommentaryBudget(3);
+    const start = 1_000_000;
+    for (let over = 0; over < 3; over += 1) {
+      expect(budget.allow(ball({ over, ballInOver: 6 }), 'en', start + over)).toBe(true);
+    }
+    expect(budget.allow(ball({ over: 3, ballInOver: 6 }), 'en', start + 3)).toBe(false);
+    // A minute later the window has moved on.
+    expect(budget.allow(ball({ over: 4, ballInOver: 6 }), 'en', start + 60_001)).toBe(true);
+  });
+
+  it('never calls the model when the ceiling is zero', () => {
+    const budget = new CommentaryBudget(0);
+    expect(budget.allow(ball({ over: 1, ballInOver: 6, wicket: { kind: 'bowled', playerOut: 'A. Sethi' } }), 'en')).toBe(
+      false,
+    );
   });
 });

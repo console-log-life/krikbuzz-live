@@ -64,7 +64,7 @@ export async function generateCommentary(
       ],
       temperature: 0.7,
       maxTokens: 110,
-      timeoutMs: env.llmTimeoutMs,
+      timeoutMs: env.commentaryTimeoutMs,
       label: 'commentary',
     },
     (text) => {
@@ -92,6 +92,57 @@ export async function generateCommentary(
   return { text: outcome.value, source: 'llm' };
 }
 
+/** The last legal ball of an over: 1 to 6, extras keeping the number they were bowled at. */
+function isLastOfOver(ball: BallPayload): boolean {
+  return ball.isLegal && ball.ballInOver >= 6;
+}
+
+/**
+ * Decides which balls the model is allowed to write about.
+ *
+ * Groq's free tier allows ten requests a minute for the whole app. A ball every
+ * 2.5 seconds is twenty-four commentary calls a minute on its own, before
+ * moderation and Ask the match take their share, so the model cannot write
+ * every line and pretending otherwise just buys 429s and fallbacks.
+ *
+ * It writes one line an over instead, spent on the first wicket or boundary of
+ * that over — the ball anyone would want a real line for — or on the over's
+ * last ball if nothing happened. A rolling per-minute ceiling sits behind that,
+ * so a shorter BALL_INTERVAL_MS cannot push the rate past the limit either.
+ * Every other ball gets the template, which is what the feed has always shown
+ * when the model is unavailable.
+ */
+export class CommentaryBudget {
+  private readonly spentOvers = new Map<string, number>();
+  private recent: number[] = [];
+
+  constructor(private readonly maxPerMinute: number = env.commentaryModelRpm) {}
+
+  allow(ball: BallPayload, lang: Lang, now = Date.now()): boolean {
+    if (this.maxPerMinute <= 0) return false;
+    if (!isNotable(ball) && !isLastOfOver(ball)) return false;
+
+    const key = `${ball.matchId}:${lang}:${ball.cycle}:${ball.innings}:${ball.over}`;
+    if (this.spentOvers.has(key)) return false;
+
+    this.recent = this.recent.filter((at) => now - at < 60_000);
+    if (this.recent.length >= this.maxPerMinute) return false;
+
+    this.recent.push(now);
+    this.spentOvers.set(key, now);
+    this.forget(now);
+    return true;
+  }
+
+  /** Overs already bowled cannot come round again; keep the map from growing. */
+  private forget(now: number): void {
+    if (this.spentOvers.size <= 240) return;
+    for (const [key, at] of this.spentOvers) {
+      if (now - at > 600_000) this.spentOvers.delete(key);
+    }
+  }
+}
+
 /**
  * A single-file queue that runs after the ball has already gone out. The
  * simulator calls `enqueueCommentary` and returns immediately, so a slow model
@@ -106,6 +157,7 @@ class CommentaryQueue {
   private readonly pending: BallPayload[] = [];
   private draining = false;
   private readonly maxPending = 60;
+  private readonly budget = new CommentaryBudget();
 
   push(ball: BallPayload): void {
     if (this.pending.length >= this.maxPending) {
@@ -146,7 +198,9 @@ class CommentaryQueue {
 
         for (const lang of this.languagesFor(ball.matchId)) {
           try {
-            const { text, source } = await generateCommentary(ball, lang);
+            const { text, source } = this.budget.allow(ball, lang)
+              ? await generateCommentary(ball, lang)
+              : { text: templateLineFor(ball, lang), source: 'template' as const };
             await Commentary.updateOne(
               { matchId: ball.matchId, ballSeq: ball.seq, lang },
               { $set: { text, source } },

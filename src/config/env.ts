@@ -18,9 +18,16 @@ export const env = {
   adminName: process.env.ADMIN_NAME ?? 'Match Admin',
   redisUrl: process.env.REDIS_URL ?? '',
   groqApiKey: process.env.GROQ_API_KEY ?? '',
-  groqModel: process.env.GROQ_MODEL ?? 'llama-3.3-70b-versatile',
+  groqModel: process.env.GROQ_MODEL ?? 'qwen/qwen3.8-27b',
   groqBaseUrl: process.env.GROQ_BASE_URL ?? 'https://api.groq.com/openai/v1',
   llmTimeoutMs: num(process.env.LLM_TIMEOUT_MS, 2000),
+  // Commentary is written after the ball has already gone out, so it can wait
+  // longer than a call a fan is sitting in front of.
+  commentaryTimeoutMs: num(process.env.COMMENTARY_TIMEOUT_MS, 6000),
+  // How many commentary lines a minute the model is allowed to write. A free
+  // Groq key is metered in requests, and moderation and Ask the match need
+  // their share of them too.
+  commentaryModelRpm: num(process.env.COMMENTARY_MODEL_RPM, 6),
   demoMatchId: process.env.DEMO_MATCH_ID ?? 'demo',
   ballIntervalMs: num(process.env.BALL_INTERVAL_MS, 2500),
   oversPerInnings: num(process.env.OVERS_PER_INNINGS, 20),
