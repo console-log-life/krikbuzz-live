@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { assertProductionConfig, env } from './config/env.js';
+import { assertProductionConfig, developmentConfigWarnings, env } from './config/env.js';
 import { logger } from './util/logger.js';
 import { createApp } from './app.js';
 import { connectMongo, disconnectMongo } from './db/mongo.js';
@@ -28,6 +28,12 @@ async function main(): Promise<void> {
     logger.error('refusing to start: configuration is incomplete', { problems });
     for (const problem of problems) console.error(`  - ${problem}`);
     process.exit(1);
+  }
+
+  // Development keeps its defaults so `npm run dev` needs no setup, but it says
+  // which ones are still in place.
+  for (const warning of developmentConfigWarnings()) {
+    logger.warn('development default in use', { warning });
   }
 
   // The event-loop histogram starts before anything else, so the numbers cover

@@ -243,7 +243,7 @@ Server (`.env`, see `.env.example` for the full list):
 | `PORT` | `4000` | API and WebSocket share it |
 | `MONGODB_URI` | `mongodb://127.0.0.1:27017/krikbuzz` | required |
 | `JWT_SECRET` | dev value | set a long random string in production |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | `admin@krikbuzz.local` | seeded on startup |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | `admin@krikbuzz.local` | seeded on startup; production refuses to start on the example password |
 | `BALL_INTERVAL_MS` | `2500` | at least one ball every 3 seconds |
 | `OVERS_PER_INNINGS` | `20` | |
 | `JWT_EXPIRES_IN` | `7d` | token lifetime |
@@ -386,7 +386,7 @@ plus 173 for the features beyond it and for the hardening:
 | `pulse.test.ts` | the noise maths, one tap per fan per ball, the window, the allow-list, the rate limit, one message a second, Data Saver throttling, the ball path under 500 reactions |
 | `leagues.test.ts` | codes, create/join/leave, limits, owner powers, non-member 403s, league points matching the main board, the addressed push |
 | `push.test.ts` | subscribe and unsubscribe, the feature off without keys, a wicket sending and a dot ball not, expired endpoints removed, the ball path not delayed |
-| `hardening.test.ts` | `/api/health` and `/api/ready`, security headers, the CORS allow-list, body-size and JSON errors, no secrets or stack traces, the password rule, the production startup check, the shutdown message |
+| `hardening.test.ts` | `/api/health` and `/api/ready`, security headers, the CORS allow-list, body-size and JSON errors, no secrets or stack traces, the password rule, the production startup check including the admin password, the development warning, the shutdown message |
 | `metrics.test.ts` | `/api/metrics` admin-only and its shape, ball and fan-out counts, moderation blocks, rate-limit rejections, the reset |
 
 Load test, 50 clients for 60 seconds against a local server at the default 2.5 s ball
@@ -873,9 +873,6 @@ Three things keep it quick. A `mongo:7` service container stands in for the in-m
 MongoDB (`MONGODB_TEST_URI` tells the suite to use it, so no 100 MB binary is
 downloaded on every run), the two jobs run in parallel, and a new push cancels the run
 before it on the same branch.
-
-The badge above points at `console-log-life/krikbuzz-live`; change `OWNER` to the GitHub account
-once the repository is pushed.
 
 ## Watching it run
 

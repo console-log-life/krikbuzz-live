@@ -37,6 +37,17 @@ export type Env = typeof env;
 export const DEV_JWT_SECRET = 'dev-only-secret-change-me';
 
 /**
+ * Admin passwords nobody may run in production: the one `.env.example` ships
+ * with and the one the code falls back to. Both are published in this
+ * repository, and the admin account can pause the match and read the metrics.
+ */
+export const PUBLISHED_ADMIN_PASSWORDS = ['change-this-admin-password', 'admin12345'] as const;
+
+function isPublishedAdminPassword(value: string | undefined): boolean {
+  return PUBLISHED_ADMIN_PASSWORDS.includes((value ?? '') as (typeof PUBLISHED_ADMIN_PASSWORDS)[number]);
+}
+
+/**
  * Refuses to start a production instance with development defaults.
  *
  * A missing database URL or a default signing secret in production is worse
@@ -57,5 +68,31 @@ export function assertProductionConfig(): string[] {
   if (env.corsOrigin === '*') {
     problems.push('CORS_ORIGIN is "*". Set it to the web client origin, comma separated if several.');
   }
+  if (!process.env.ADMIN_PASSWORD) {
+    problems.push(
+      'ADMIN_PASSWORD is not set. The admin account can pause the match and read the metrics; set a password only you know.',
+    );
+  } else if (isPublishedAdminPassword(process.env.ADMIN_PASSWORD)) {
+    problems.push(
+      'ADMIN_PASSWORD is still the example value, which is published in this repository. Set a password only you know.',
+    );
+  }
   return problems;
+}
+
+/**
+ * Things worth saying out loud on a development machine but not worth refusing
+ * to start over. Kept here, next to the production check, so the two rules
+ * cannot drift apart; `src/index.ts` is what prints them.
+ */
+export function developmentConfigWarnings(): string[] {
+  if (env.nodeEnv === 'production') return [];
+
+  const warnings: string[] = [];
+  if (isPublishedAdminPassword(env.adminPassword)) {
+    warnings.push(
+      `ADMIN_PASSWORD is the example value, so anyone who has read this repository can sign in as ${env.adminEmail} and pause the match. Fine on this machine, refused in production.`,
+    );
+  }
+  return warnings;
 }

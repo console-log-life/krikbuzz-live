@@ -147,20 +147,50 @@ describe('the production configuration check', () => {
     expect(assertProductionConfig()).toEqual([]);
   });
 
-  it('refuses production without a database URL, a real secret or a CORS origin', async () => {
+  it('refuses production without a database URL, a real secret, a CORS origin or an admin password', async () => {
     vi.resetModules();
     vi.stubEnv('NODE_ENV', 'production');
     vi.stubEnv('MONGODB_URI', '');
     vi.stubEnv('JWT_SECRET', 'dev-only-secret-change-me');
     vi.stubEnv('CORS_ORIGIN', '*');
+    vi.stubEnv('ADMIN_PASSWORD', '');
 
     const { assertProductionConfig } = await import('../src/config/env.js');
     const problems = assertProductionConfig();
 
-    expect(problems).toHaveLength(3);
+    expect(problems).toHaveLength(4);
     expect(problems.join(' ')).toContain('MONGODB_URI');
     expect(problems.join(' ')).toContain('JWT_SECRET');
     expect(problems.join(' ')).toContain('CORS_ORIGIN');
+    expect(problems.join(' ')).toContain('ADMIN_PASSWORD');
+  });
+
+  it('refuses production with the admin password the example file ships', async () => {
+    vi.resetModules();
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('MONGODB_URI', 'mongodb://db.example.com/krikbuzz');
+    vi.stubEnv('JWT_SECRET', 'a-long-random-production-secret-value');
+    vi.stubEnv('CORS_ORIGIN', 'https://krikbuzz.example.com');
+    vi.stubEnv('ADMIN_PASSWORD', 'change-this-admin-password');
+
+    const { assertProductionConfig } = await import('../src/config/env.js');
+    const problems = assertProductionConfig();
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('ADMIN_PASSWORD');
+    expect(problems[0]).toContain('published');
+  });
+
+  it('refuses production with the password the code itself falls back to', async () => {
+    vi.resetModules();
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('MONGODB_URI', 'mongodb://db.example.com/krikbuzz');
+    vi.stubEnv('JWT_SECRET', 'a-long-random-production-secret-value');
+    vi.stubEnv('CORS_ORIGIN', 'https://krikbuzz.example.com');
+    vi.stubEnv('ADMIN_PASSWORD', 'admin12345');
+
+    const { assertProductionConfig } = await import('../src/config/env.js');
+    expect(assertProductionConfig().join(' ')).toContain('ADMIN_PASSWORD');
   });
 
   it('is happy with production values', async () => {
@@ -169,9 +199,33 @@ describe('the production configuration check', () => {
     vi.stubEnv('MONGODB_URI', 'mongodb://db.example.com/krikbuzz');
     vi.stubEnv('JWT_SECRET', 'a-long-random-production-secret-value');
     vi.stubEnv('CORS_ORIGIN', 'https://krikbuzz.vercel.app');
+    vi.stubEnv('ADMIN_PASSWORD', 'a-password-only-the-owner-knows');
 
     const { assertProductionConfig } = await import('../src/config/env.js');
     expect(assertProductionConfig()).toEqual([]);
+  });
+
+  it('warns in development instead of refusing to start', async () => {
+    vi.resetModules();
+    vi.stubEnv('NODE_ENV', 'development');
+    vi.stubEnv('ADMIN_PASSWORD', 'change-this-admin-password');
+
+    const { assertProductionConfig, developmentConfigWarnings } = await import('../src/config/env.js');
+    expect(assertProductionConfig()).toEqual([]);
+
+    const warnings = developmentConfigWarnings();
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('ADMIN_PASSWORD');
+    expect(warnings[0]).toContain('admin@krikbuzz.local');
+  });
+
+  it('says nothing once the admin password is one of the owner\'s own', async () => {
+    vi.resetModules();
+    vi.stubEnv('NODE_ENV', 'development');
+    vi.stubEnv('ADMIN_PASSWORD', 'a-password-only-the-owner-knows');
+
+    const { developmentConfigWarnings } = await import('../src/config/env.js');
+    expect(developmentConfigWarnings()).toEqual([]);
   });
 });
 
