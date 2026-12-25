@@ -15,14 +15,18 @@ import { LlmUnavailableError, type LlmProvider, type LlmRequest, type LlmResult 
  */
 const REASONING_HEADROOM_TOKENS = 400;
 
-/** Groq's OpenAI-compatible chat completions endpoint. */
+/**
+ * An OpenAI-compatible `/chat/completions` endpoint: Groq, Gemini (through its
+ * OpenAI-compatible endpoint) or OpenRouter, chosen with `LLM_PROVIDER`. The
+ * wire format is identical; only the base URL, key and model name differ.
+ */
 export class GroqProvider implements LlmProvider {
-  readonly name = 'groq';
+  readonly name = env.llmProvider;
 
   constructor(
-    private readonly apiKey: string = env.groqApiKey,
-    private readonly model: string = env.groqModel,
-    private readonly baseUrl: string = env.groqBaseUrl,
+    private readonly apiKey: string = env.llmApiKey,
+    private readonly model: string = env.llmModel,
+    private readonly baseUrl: string = env.llmBaseUrl,
   ) {}
 
   isConfigured(): boolean {
@@ -40,7 +44,7 @@ export class GroqProvider implements LlmProvider {
 
   async complete(request: LlmRequest): Promise<LlmResult> {
     if (!this.isConfigured()) {
-      throw new LlmUnavailableError('GROQ_API_KEY is not set.');
+      throw new LlmUnavailableError(`No API key for provider ${this.name}.`);
     }
 
     const startedAt = Date.now();
@@ -69,22 +73,22 @@ export class GroqProvider implements LlmProvider {
 
       if (!response.ok) {
         const body = await response.text().catch(() => '');
-        throw new LlmUnavailableError(`Groq responded ${response.status}: ${body.slice(0, 200)}`);
+        throw new LlmUnavailableError(`${this.name} responded ${response.status}: ${body.slice(0, 200)}`);
       }
 
       const data = (await response.json()) as {
         choices?: { message?: { content?: string } }[];
       };
       const text = data.choices?.[0]?.message?.content ?? '';
-      if (!text.trim()) throw new LlmUnavailableError('Groq returned an empty completion.');
+      if (!text.trim()) throw new LlmUnavailableError(`${this.name} returned an empty completion.`);
 
       return { text, provider: this.name, model: this.model, latencyMs: Date.now() - startedAt };
     } catch (err) {
       if (err instanceof LlmUnavailableError) throw err;
       if ((err as Error).name === 'AbortError') {
-        throw new LlmUnavailableError('Groq call timed out.');
+        throw new LlmUnavailableError(`${this.name} call timed out.`);
       }
-      throw new LlmUnavailableError(`Groq call failed: ${(err as Error).message}`);
+      throw new LlmUnavailableError(`${this.name} call failed: ${(err as Error).message}`);
     } finally {
       clearTimeout(timeout);
     }

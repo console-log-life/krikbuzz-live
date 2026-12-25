@@ -83,7 +83,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  console.log(`Provider: ${getLlmProvider().name} · model ${env.groqModel} · timeout ${env.llmTimeoutMs} ms`);
+  console.log(`Provider: ${getLlmProvider().name} · model ${env.llmModel} · timeout ${env.llmTimeoutMs} ms`);
   await connectMongo();
 
   const ball = await sampleBall();

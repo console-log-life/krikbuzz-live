@@ -7,6 +7,46 @@ function num(value: string | undefined, fallback: number): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+/**
+ * The providers this app can talk to, and where each one keeps its key.
+ *
+ * All three speak the same OpenAI-compatible `/chat/completions` shape, so the
+ * provider is a base URL, a key and a model name rather than a code path —
+ * Gemini through its OpenAI-compatible endpoint, OpenRouter natively. Which one
+ * is in use is `LLM_PROVIDER`; `LLM_API_KEY`, `LLM_MODEL` and `LLM_BASE_URL`
+ * override any preset, and the older `GROQ_*` names still work.
+ *
+ * Check the model name against the key before trusting it: a name the account
+ * cannot reach answers 404 and every feature quietly serves its fallback.
+ */
+export const LLM_PRESETS = {
+  groq: {
+    keyName: 'GROQ_API_KEY',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    model: 'qwen/qwen3.8-27b',
+  },
+  gemini: {
+    keyName: 'GEMINI_API_KEY',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    model: 'gemini-2.5-flash',
+  },
+  openrouter: {
+    keyName: 'OPENROUTER_API_KEY',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    model: 'meta-llama/llama-3.3-70b-instruct',
+  },
+} as const;
+
+export type LlmProviderName = keyof typeof LLM_PRESETS;
+
+function providerName(value: string | undefined): LlmProviderName {
+  const name = (value ?? 'groq').trim().toLowerCase();
+  return name in LLM_PRESETS ? (name as LlmProviderName) : 'groq';
+}
+
+const provider = providerName(process.env.LLM_PROVIDER);
+const preset = LLM_PRESETS[provider];
+
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: num(process.env.PORT, 4000),
@@ -17,9 +57,10 @@ export const env = {
   adminPassword: process.env.ADMIN_PASSWORD ?? 'admin12345',
   adminName: process.env.ADMIN_NAME ?? 'Match Admin',
   redisUrl: process.env.REDIS_URL ?? '',
-  groqApiKey: process.env.GROQ_API_KEY ?? '',
-  groqModel: process.env.GROQ_MODEL ?? 'qwen/qwen3.8-27b',
-  groqBaseUrl: process.env.GROQ_BASE_URL ?? 'https://api.groq.com/openai/v1',
+  llmProvider: provider,
+  llmApiKey: process.env.LLM_API_KEY ?? process.env[preset.keyName] ?? '',
+  llmModel: process.env.LLM_MODEL ?? process.env.GROQ_MODEL ?? preset.model,
+  llmBaseUrl: process.env.LLM_BASE_URL ?? process.env.GROQ_BASE_URL ?? preset.baseUrl,
   llmTimeoutMs: num(process.env.LLM_TIMEOUT_MS, 2000),
   // Commentary is written after the ball has already gone out, so it can wait
   // longer than a call a fan is sitting in front of.
