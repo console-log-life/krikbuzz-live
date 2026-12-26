@@ -9,6 +9,7 @@
 - **Server** — Node 22+, TypeScript, Express, raw WebSockets (`ws`), MongoDB, optional Redis
 - **Web** — Next.js App Router, TypeScript, Tailwind, mobile first
 - **Tests** — Vitest and Supertest, 336 tests, plus a WebSocket load-test script
+- **Architecture** — diagram, data model, flows and limits in [ARCHITECTURE.md](ARCHITECTURE.md)
 
 On top of the brief it also carries a live win probability with turning points, a
 "Kya chhoota?" recap for fans who reconnect, commentary in English, Hindi and
@@ -25,6 +26,77 @@ ground can tap, and private prediction leagues. See
 | WebSocket | `wss://krikbuzz-live-fjrv.onrender.com/ws?matchId=demo&since=0` |
 | Health | <https://krikbuzz-live-fjrv.onrender.com/api/health> |
 | Readiness | <https://krikbuzz-live-fjrv.onrender.com/api/ready> |
+
+## Test logins
+
+For the live link. Both work on a local run too, where the admin password is
+whatever your `.env` says.
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Fan | `fan@krikbuzz.test` | `Fantest@12` |
+| Admin | `admin@krikbuzz.local` | `admin@2712` |
+
+The admin sees simulator controls on the match page and an operations page at
+`/admin`: **pause** the match and the feed stops for every fan at once, **resume**
+and it picks up where it left off — the quickest proof that the fan-out is real and
+not a per-browser animation. Fans get `403` from the same endpoint.
+
+## Feature status
+
+Honest status against the brief. "Tested locally" means exactly that: verified by
+tests or by hand on a local run, but not re-checked against the live link.
+
+| # | Requirement | Status | What was actually verified |
+| --- | --- | --- | --- |
+| M1 | Auth, roles, ball simulator | **Done** | Signup defaults to `fan`; the admin is seeded from `ADMIN_EMAIL`/`ADMIN_PASSWORD`; roles are checked in server middleware, never only in the UI. The simulator bowls every 2.5 s and starts a fresh cycle under the same id with `seq` still climbing. On the live link: fan login `200`, `POST /simulate` without a token `401`. |
+| M2 | Live feed and data model | **Done** | `seq` from an atomic `$inc` on `counters`, unique index on `(matchId, seq)`; the scoreboard is pure functions over `balls`, covered by 20 unit tests (wides, no-balls, byes, wickets, over rollover, run rate). Live `GET /balls?since=` returns a contiguous run. |
+| M3 | Realtime hub and reconnect replay | **Done** | A live socket received `hello`, `ball`, `commentary`, `win_probability`, `over_end`, `leaderboard`, `synced`. `tests/replay.test.ts` disconnects, misses balls and reconnects with `since`, asserting the combined stream has no gaps and no duplicates. |
+| G1 | Two instances behind Redis | **Done**, tested locally | Two instances (`:4501` leader, `:4502` fan-out only) delivered balls 25–32 identically and in order to clients on both, a chat message posted to either reached both, and the rate-limit window was shared. The live link runs a single instance with no `REDIS_URL`. |
+| M4 | Predictions: lock, scoring, leaderboard | **Done**, tested locally | The over locks on its first ball (`409 over_locked`), one prediction per fan per over by unique index (`409 prediction_exists`), 10 points exact / 3 adjacent / 0 otherwise, idempotent through `scoredAt`. `tests/predictions.live.test.ts` drives one fan from the POST to the pushed `leaderboard`. |
+| M5 | Fan chat: rate limit and moderation | **Done**, tested locally | Five messages pass, the sixth is `429` with `retryAfterMs`, and the fan is allowed again once the window passes — a real-clock test, not a mocked one. Abusive text is `422`, never stored and never broadcast, with an English/Hindi/Hinglish keyword filter when the model is unavailable. Not exercised on the live link, to avoid writing into it. |
+| M6a | AI commentary, one per ball, non-blocking | **Done** | The template line goes out with the ball; a batched model call every 12 s then replaces it in place. **46 of the last 50 balls on the live link carry a model-written line**; locally the same, at 4.8 provider calls a minute with 0 guardrail rejections. |
+| M6b | Ask the match: tools and guardrail | **Done** | Verified on the live link: *"What is the score?"* → `source: llm`, `tool: current_score`, *"Konkan Kings are 92 for 3 after 14.4 overs."*; *"Who will win the World Cup?"* → the refusal. Twelve stat tools, a number guardrail, and keyword routing when the model is away. |
+| G2 | Innings summary with three highlights | **Done** | Caught on the live socket at an innings end: `source: llm` with exactly three grounded highlights — *"Konkan Kings scored 144 runs for 5 wickets in 20.0 overs"*, the top scorer, and the joint best bowlers. |
+| M7 | Web client quality | **Done** | Login/signup, match list and match centre with a sticky scoreboard, ball feed, prediction card with its locked state, leaderboard, chat and Ask. The client keeps `lastSeq`, reconnects with exponential backoff and dedupes by `seq`. Loading, empty and error states throughout; Lighthouse accessibility **100**; 14 Playwright tests in a real browser. |
+| Bonus | Wicket alerts over Web Push | **Done**, tested locally | `GET /api/push/key` reports `enabled: true` on the live link, so VAPID is configured there, but the notification itself was only exercised locally (14 tests). Permission is asked inside the click, never on load, and a retired endpoint is deleted rather than retried. |
+| Bonus | Offline PWA scorecard | **Done**, tested locally | A manifest and service worker keep the app shell and the last scorecard readable offline, shown as stale rather than as an error. Not re-checked on the live link. |
+| Bonus | Voice "Ask the match" | **Done**, tested locally | A spoken question submits itself and the answer is read back; four Playwright tests drive it with the browser speech APIs replaced, since headless Chromium has no microphone. Chrome, Edge and Android Chrome only — the controls are not rendered where the API is missing. |
+
+Nothing in this repository is stubbed to make a check pass. Where a feature degrades
+it says so in the data: `source` on every commentary line and answer records whether
+the model wrote it or a template did.
+
+## AI usage log
+
+Stated plainly, because the distinction matters.
+
+**AI inside the product, at runtime.** The app calls an LLM over an
+OpenAI-compatible `/chat/completions` endpoint for four things: ball commentary,
+chat moderation, "Ask the match", and the catch-up recap and innings summary. The
+provider is chosen by `LLM_PROVIDER`:
+
+- **Gemini** — `gemini-3.5-flash-lite`, what the live link runs.
+- **Groq** — `qwen/qwen3.8-27b`, the alternative, switched by two environment variables and no code change.
+- **No key at all** — every feature falls back to a template or a local filter and keeps working; this is a supported mode, not a failure, and `npm test` runs in it.
+
+The model never queries the database, never sees anything but the facts code
+computed for it, and its wording is discarded whenever it states a number those
+facts do not contain. See
+[How the AI is kept from inventing statistics](#how-the-ai-is-kept-from-inventing-statistics).
+
+**AI used while building this.** An AI coding assistant was used throughout:
+scaffolding and implementation, writing tests, debugging failures, reviewing the
+repository against the brief, and drafting this documentation. It was used as a
+fast pair of hands, not as an oracle — every line it produced was read before being
+committed, and nothing was accepted on the grounds that it looked plausible.
+
+**How that output was checked.** Four habits, all of them visible in the repository:
+
+1. **Tests first and tests after** — 336 unit and integration tests across 23 files and 14 Playwright tests in a real browser, all passing, none skipped. Tests describe the code, not the machine: `tests/helpers/noNetwork.ts` points every suite at a dead provider endpoint and `tests/helpers/noAmbientServices.ts` ignores a `REDIS_URL` left in a developer's `.env`, so the same suite passes on any machine.
+2. **Contract checks against a running server** — every endpoint in the brief hit in turn and compared to the specified shape, status codes and auth rules (17/17), rather than trusting that the code reads correctly.
+3. **Live checks** — the load test, the two-instance Redis run, the batch-commentary measurement and the deployed endpoints were each run and the numbers written down as measured, including the ones that were worse than hoped.
+4. **Audits that were allowed to fail** — a pre-submission review of this repository found that the configured model was returning 404 and that the published example admin password still worked; both were fixed, and the production config now refuses to start on either. The numbers in this README are the ones those runs produced, not estimates.
 
 ## What it looks like
 
@@ -54,7 +126,8 @@ API and the client and fills the match with a few fans, then
    nothing repeats — this is the piece worth looking at closely
    ([how it works](docs/WALKTHROUGH.md#1-how-a-reconnecting-fan-gets-the-balls-they-missed)).
 3. **Sign in as the admin.** *Sign in* → `ADMIN_EMAIL` / `ADMIN_PASSWORD` (locally
-   `admin@krikbuzz.local` and the password in your `.env`). Simulator controls appear
+   `admin@krikbuzz.local` and the password in your `.env`; for the live link see
+   [Test logins](#test-logins)). Simulator controls appear
    on the match page: **Bowl one ball**, **Pause**, **Resume** — pause it and the feed
    stops for everyone, which is the quickest proof the fan-out is real.
 4. **Call the over.** Pick a runs bucket for the next over; it locks on that over's
@@ -72,7 +145,8 @@ API and the client and fills the match with a few fans, then
    **336 tests** in about a minute, and `npm run e2e` another fourteen in a real browser.
 
 For the reasoning behind each feature, the exact files and the scaling answers, see
-**[docs/WALKTHROUGH.md](docs/WALKTHROUGH.md)**.
+**[docs/WALKTHROUGH.md](docs/WALKTHROUGH.md)**. For the data model, the main flows
+and where it gives way under load, see **[ARCHITECTURE.md](ARCHITECTURE.md)**.
 
 ## Architecture
 
@@ -128,6 +202,10 @@ flowchart LR
   API -- "tool output only" --> LLM
   HUB -- "replay on connect" --> MONGO
 ```
+
+A deployment-level view of the same system — Vercel, Render, Atlas, Redis and the
+provider — together with the collections, their indexes and the main flows, is in
+[ARCHITECTURE.md](ARCHITECTURE.md).
 
 The simulator never waits on anything slow. It assigns a sequence number with an
 atomic `$inc`, stores the ball, broadcasts it, and only then works out the win
@@ -232,7 +310,8 @@ simulator controls on the match page.
 npm test                      # the whole suite, on an in-memory MongoDB
 npm run typecheck
 npm run loadtest -- --url ws://localhost:4000/ws --clients 50 --duration 60
-npm run llm:check             # one real call per AI feature; needs GROQ_API_KEY, never part of npm test
+npm run llm:check             # one real call per AI feature; needs the provider's key, never part of npm test
+                              # run it with the server stopped: both share one per-minute allowance
 npm run ramp -- --steps 50,500,1000,2000,3000 --admin admin@krikbuzz.local --password <pass>
 ```
 
@@ -253,9 +332,9 @@ Server (`.env`, see `.env.example` for the full list):
 | `REDIS_URL` | empty | optional; pub/sub, the simulator lock, reaction counts and shared rate limits |
 | `LLM_PROVIDER` | `groq` | `groq`, `gemini` or `openrouter`; all three use the same OpenAI-compatible endpoint |
 | `GROQ_API_KEY` / `GEMINI_API_KEY` / `OPENROUTER_API_KEY` | empty | the key for the provider you picked; every AI feature falls back to a template without one |
-| `LLM_MODEL` | per provider | `qwen/qwen3.8-27b`, `gemini-2.5-flash`, `meta-llama/llama-3.3-70b-instruct`. Must be a model your key can reach — check `GET /v1/models` first |
+| `LLM_MODEL` | per provider | `qwen/qwen3.8-27b`, `gemini-2.5-flash`, `meta-llama/llama-3.3-70b-instruct`. Must be a model your key can reach, and the listing is not proof — a retired model still appears in `GET /models` but answers `404` on a real call. Leave unset for the provider's default; an empty value is *not* unset |
 | `LLM_BASE_URL` | per provider | any other OpenAI-compatible endpoint |
-| `LLM_TIMEOUT_MS` | `2000` | budget for a call a fan is waiting on; after this, the fallback is used |
+| `LLM_TIMEOUT_MS` | `2000` | budget for a call a fan is waiting on; after this, the fallback is used. Gemini Flash Lite needs about `8000` — Groq answers inside 2 s, Gemini often does not |
 | `COMMENTARY_TIMEOUT_MS` | `12000` | commentary is written after the ball has gone out, so it may wait longer |
 | `COMMENTARY_BATCH_MS` | `12000` | how often one call writes the model lines for the balls that lack one; `0` keeps commentary on templates |
 | `COMMENTARY_BATCH_SIZE` | `12` | most balls in one of those calls |
