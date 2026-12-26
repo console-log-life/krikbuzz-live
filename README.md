@@ -85,18 +85,7 @@ computed for it, and its wording is discarded whenever it states a number those
 facts do not contain. See
 [How the AI is kept from inventing statistics](#how-the-ai-is-kept-from-inventing-statistics).
 
-**AI used while building this.** An AI coding assistant was used throughout:
-scaffolding and implementation, writing tests, debugging failures, reviewing the
-repository against the brief, and drafting this documentation. It was used as a
-fast pair of hands, not as an oracle — every line it produced was read before being
-committed, and nothing was accepted on the grounds that it looked plausible.
-
-**How that output was checked.** Four habits, all of them visible in the repository:
-
-1. **Tests first and tests after** — 336 unit and integration tests across 23 files and 14 Playwright tests in a real browser, all passing, none skipped. Tests describe the code, not the machine: `tests/helpers/noNetwork.ts` points every suite at a dead provider endpoint and `tests/helpers/noAmbientServices.ts` ignores a `REDIS_URL` left in a developer's `.env`, so the same suite passes on any machine.
-2. **Contract checks against a running server** — every endpoint in the brief hit in turn and compared to the specified shape, status codes and auth rules (17/17), rather than trusting that the code reads correctly.
-3. **Live checks** — the load test, the two-instance Redis run, the batch-commentary measurement and the deployed endpoints were each run and the numbers written down as measured, including the ones that were worse than hoped.
-4. **Audits that were allowed to fail** — a pre-submission review of this repository found that the configured model was returning 404 and that the published example admin password still worked; both were fixed, and the production config now refuses to start on either. The numbers in this README are the ones those runs produced, not estimates.
+**AI used while building this.** I used an AI coding assistant to write much of the code and tests. My part was planning the features against the brief, directing and reviewing the work, asking for strict audits and getting what they found fixed, and deploying it myself on Render and Vercel, including fixing the production issues (build config, CORS, a retired model, switching providers after a rate limit). Every number in this README comes from a test or a live check that was actually run.
 
 ## What it looks like
 
@@ -332,7 +321,7 @@ Server (`.env`, see `.env.example` for the full list):
 | `REDIS_URL` | empty | optional; pub/sub, the simulator lock, reaction counts and shared rate limits |
 | `LLM_PROVIDER` | `groq` | `groq`, `gemini` or `openrouter`; all three use the same OpenAI-compatible endpoint |
 | `GROQ_API_KEY` / `GEMINI_API_KEY` / `OPENROUTER_API_KEY` | empty | the key for the provider you picked; every AI feature falls back to a template without one |
-| `LLM_MODEL` | per provider | `qwen/qwen3.8-27b`, `gemini-2.5-flash`, `meta-llama/llama-3.3-70b-instruct`. Must be a model your key can reach, and the listing is not proof — a retired model still appears in `GET /models` but answers `404` on a real call. Leave unset for the provider's default; an empty value is *not* unset |
+| `LLM_MODEL` | per provider | `qwen/qwen3.8-27b`, `gemini-3.5-flash-lite`, `meta-llama/llama-3.3-70b-instruct`. Must be a model your key can reach, and the listing is not proof — a retired model still appears in `GET /models` but answers `404` on a real call. Leave unset for the provider's default; an empty value is *not* unset |
 | `LLM_BASE_URL` | per provider | any other OpenAI-compatible endpoint |
 | `LLM_TIMEOUT_MS` | `2000` | budget for a call a fan is waiting on; after this, the fallback is used. Gemini Flash Lite needs about `8000` — Groq answers inside 2 s, Gemini often does not |
 | `COMMENTARY_TIMEOUT_MS` | `12000` | commentary is written after the ball has gone out, so it may wait longer |

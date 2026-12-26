@@ -28,7 +28,7 @@ export const LLM_PRESETS = {
   gemini: {
     keyName: 'GEMINI_API_KEY',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    model: 'gemini-2.5-flash',
+    model: 'gemini-3.5-flash-lite',
   },
   openrouter: {
     keyName: 'OPENROUTER_API_KEY',
