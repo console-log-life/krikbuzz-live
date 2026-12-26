@@ -20,11 +20,11 @@ ground can tap, and private prediction leagues. See
 
 | What | URL |
 | --- | --- |
-| Web client | _add the Vercel URL after deploying_ |
-| API | _add the Render URL after deploying_ |
-| WebSocket | `wss://<render-url>/ws?matchId=demo&since=0` |
-| Health | `https://<render-url>/api/health` |
-| Readiness | `https://<render-url>/api/ready` |
+| Web client | <https://krikbuzz-live-aj.vercel.app> |
+| API | <https://krikbuzz-live-fjrv.onrender.com> |
+| WebSocket | `wss://krikbuzz-live-fjrv.onrender.com/ws?matchId=demo&since=0` |
+| Health | <https://krikbuzz-live-fjrv.onrender.com/api/health> |
+| Readiness | <https://krikbuzz-live-fjrv.onrender.com/api/ready> |
 
 ## What it looks like
 
